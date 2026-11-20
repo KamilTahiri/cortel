@@ -77,3 +77,36 @@ def test_write_memory_validates(brain):
     res = brain.write_memory("T", "note", "p", "s", "b", relates_to=["dec_000000"])
     assert "warnings" in res and "dec_000000" in res["warnings"][0]
     assert brain.read_memory(["nope_123456"]) == [{"id": "nope_123456", "error": "not found"}]
+
+
+def test_search_index_reports_supersedes_links(brain):
+    old = brain.write_memory("Session cookie auth", "architecture", "app",
+                             "Authenticate users with server-side session cookies.", "Body.")
+    new = brain.supersede_memory(old["id"], "JWT auth", "Authenticate users with JWT access tokens.", "Body.")
+    new_id = new["new_id"]
+
+    default = {r["id"]: r for r in brain.search_index("authenticate users")}
+    assert default[new_id]["supersedes"] == old["id"]
+    assert "superseded_by" not in default[new_id]
+
+    history = {r["id"]: r for r in brain.search_index("authenticate users", include_history=True)}
+    assert history[new_id]["supersedes"] == old["id"]
+    assert history[new_id]["superseded_by"] is None
+    assert history[old["id"]]["supersedes"] is None
+    assert history[old["id"]]["superseded_by"] == new_id
+
+    plain = brain.write_memory("Unrelated note", "note", "app", "Authenticate users note.", "Body.")
+    assert {r["id"]: r for r in brain.search_index("authenticate users")}[plain["id"]]["supersedes"] is None
+
+
+def test_traverse_follows_supersede_edges_both_ways(brain):
+    old = brain.write_memory("Old flow", "workflow", "app", "Old way.", "Body.")
+    new = brain.supersede_memory(old["id"], "New flow", "New way.", "Body.")
+    from_old = brain.traverse_graph(old["id"], include_history=True)
+    assert [(n["id"], n["relation_type"], n["direction"]) for n in from_old] == [
+        (new["new_id"], "superseded_by", "out")
+    ]
+    # Following from the superseded memory still reaches its (active) replacement by default.
+    assert [n["id"] for n in brain.traverse_graph(old["id"])] == [new["new_id"]]
+    # Depth 2 does not loop back through the reverse edge.
+    assert [n["id"] for n in brain.traverse_graph(new["new_id"], depth=2, include_history=True)] == [old["id"]]

@@ -14,6 +14,7 @@ except ImportError:  # mcp 1.x
 
 from second_brain.brain import Brain
 from second_brain.config import Settings
+from second_brain.usage import logged, usage_path
 from second_brain.watcher import VaultWatcher
 
 log = logging.getLogger(__name__)
@@ -37,11 +38,16 @@ def get_brain() -> Brain:
         return _brain
 
 
+def _usage_file():
+    return usage_path(get_brain().settings.db_path)
+
+
 def _json(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
 @mcp.tool(structured_output=False)
+@logged(_usage_file)
 def search_index(query: str, project: str | None = None, include_history: bool = False,
                  limit: int = 8) -> str:
     """Hybrid keyword + semantic search over memories. Returns compact summaries only
@@ -50,18 +56,21 @@ def search_index(query: str, project: str | None = None, include_history: bool =
 
 
 @mcp.tool(structured_output=False)
+@logged(_usage_file)
 def traverse_graph(memory_id: str, depth: int = 1, include_history: bool = False) -> str:
     """List memories linked to memory_id (incoming and outgoing, depth 1-2) as compact summaries."""
     return _json(get_brain().traverse_graph(memory_id, depth, include_history))
 
 
 @mcp.tool(structured_output=False)
+@logged(_usage_file)
 def read_memory(ids: list[str]) -> str:
     """Full frontmatter + Markdown body for the given memory ids."""
     return _json(get_brain().read_memory(ids))
 
 
 @mcp.tool(structured_output=False)
+@logged(_usage_file)
 def write_memory(title: str, type: str, project: str, summary: str, body: str,
                  tags: list[str] | None = None, relates_to: list[str] | None = None) -> str:
     """Create a new atomic memory (~100-500 words). type: decision | architecture | bugfix |
@@ -70,6 +79,7 @@ def write_memory(title: str, type: str, project: str, summary: str, body: str,
 
 
 @mcp.tool(structured_output=False)
+@logged(_usage_file)
 def supersede_memory(old_id: str, title: str, summary: str, body: str,
                      tags: list[str] | None = None, relates_to: list[str] | None = None) -> str:
     """Replace an outdated memory: creates a new active memory (same project/type) and marks

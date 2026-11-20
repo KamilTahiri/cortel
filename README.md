@@ -25,7 +25,7 @@ py -3.13 -m venv .venv
 | `python -m second_brain serve` | MCP server over stdio (default command); starts the file watcher and an initial sync |
 | `python -m second_brain rebuild` | delete `memory.db` and rebuild everything from the vault |
 | `python -m second_brain sync` | incremental reconcile (hash-based; only changed files are re-parsed/re-embedded) |
-| `python -m second_brain stats` | node/edge counts, vector backend, model |
+| `python -m second_brain stats` | MCP tool usage from `usage.jsonl`: calls, errors, average latency and estimated tokens per tool (`--json` for raw output, `--index` to add node/edge counts) |
 | `python -m second_brain search "query"` | run `search_index` from the terminal |
 
 ## Configuration (environment variables)
@@ -46,11 +46,13 @@ Changing the model or backend is detected on startup and all vectors are recompu
 
 | Tool | Returns |
 |---|---|
-| `search_index(query, project?, include_history=false, limit=8)` | `[{id,title,type,project,status,summary,relates_to,updated_at}]` — hybrid BM25 + cosine fused with RRF (k=60) |
+| `search_index(query, project?, include_history=false, limit=8)` | `[{id,title,type,project,status,summary,relates_to,supersedes,updated_at}]` (+ `superseded_by` when `include_history=true`; unset links are `null`) — hybrid BM25 + cosine fused with RRF (k=60) |
 | `traverse_graph(memory_id, depth=1, include_history=false)` | `[{id,title,relation_type,direction,status,summary,via?}]` — incoming + outgoing, depth ≤ 2 |
 | `read_memory(ids)` | full frontmatter + body; superseded memories carry a `warning` naming `superseded_by` |
 | `write_memory(title, type, project, summary, body, tags?, relates_to?)` | `{id, filepath, status:"created", warnings?}` |
 | `supersede_memory(old_id, title, summary, body, tags?, relates_to?)` | `{old_id, new_id, filepath, status:"superseded"}` |
+
+Every tool call appends one line to `usage.jsonl` next to `memory.db`: `timestamp` (UTC), `tool`, `duration_ms`, `input_chars`, `output_chars`, `est_tokens` (`(input+output)//4`), plus `error` when the call failed.
 
 All payloads are compact JSON strings.
 

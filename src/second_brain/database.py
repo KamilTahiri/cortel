@@ -268,18 +268,22 @@ class Database:
         q = ",".join("?" * len(ids))
         return {r[0] for r in self.conn.execute(f"SELECT id FROM nodes WHERE id IN ({q})", ids)}
 
-    def relates_to_map(self, ids: list[str]) -> dict[str, list[str]]:
+    def edge_map(self, ids: list[str], relation: str) -> dict[str, list[str]]:
+        """Outgoing targets of one relation type for each id (sorted, deterministic)."""
         out: dict[str, list[str]] = {i: [] for i in ids}
         if not ids:
             return out
         q = ",".join("?" * len(ids))
         for r in self.conn.execute(
-            f"SELECT source_id, target_id FROM edges WHERE relation_type = 'relates_to' "
+            f"SELECT source_id, target_id FROM edges WHERE relation_type = ? "
             f"AND source_id IN ({q}) ORDER BY source_id, target_id",
-            ids,
+            [relation, *ids],
         ):
             out[r[0]].append(r[1])
         return out
+
+    def relates_to_map(self, ids: list[str]) -> dict[str, list[str]]:
+        return self.edge_map(ids, "relates_to")
 
     def stats(self) -> dict:
         with self.lock:
@@ -495,8 +499,13 @@ class Database:
             q = ",".join("?" * len(top))
             rows = {r["id"]: r for r in self.conn.execute(f"SELECT * FROM nodes WHERE id IN ({q})", top)}
             rel = self.relates_to_map(top)
-            return [
-                {
+            sup = self.edge_map(top, "supersedes")
+            sup_by = self.edge_map(top, "superseded_by") if include_history else {}
+            results = []
+            for i in top:
+                if i not in rows:
+                    continue
+                item = {
                     "id": i,
                     "title": rows[i]["title"],
                     "type": rows[i]["type"],
@@ -504,11 +513,13 @@ class Database:
                     "status": rows[i]["status"],
                     "summary": rows[i]["summary"],
                     "relates_to": rel[i],
+                    "supersedes": (sup[i] or [None])[0],
                     "updated_at": rows[i]["updated_at"],
                 }
-                for i in top
-                if i in rows
-            ]
+                if include_history:
+                    item["superseded_by"] = (sup_by[i] or [None])[0]
+                results.append(item)
+            return results
 
     # ------------------------------------------------------------------ graph
 

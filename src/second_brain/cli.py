@@ -53,7 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("serve", help="run the MCP server over stdio (default)")
     sub.add_parser("rebuild", help="delete memory.db and rebuild it from the vault")
     sub.add_parser("sync", help="incrementally reconcile the index with the vault")
-    sub.add_parser("stats", help="print index statistics")
+    p_stats = sub.add_parser("stats", help="summarize MCP tool usage from usage.jsonl")
+    p_stats.add_argument("--json", action="store_true", help="machine-readable output")
+    p_stats.add_argument("--index", action="store_true", help="also print index statistics")
     p_search = sub.add_parser("search", help="debug: run search_index from the terminal")
     p_search.add_argument("query")
     p_search.add_argument("--project")
@@ -76,6 +78,13 @@ def main(argv: list[str] | None = None) -> int:
         run()
         return 0
 
+    if command == "stats" and not args.index:
+        from second_brain.usage import format_summary, summarize, usage_path
+
+        summary = summarize(usage_path(settings.db_path))
+        print(json.dumps(summary, indent=2) if args.json else format_summary(summary))
+        return 0
+
     if command == "rebuild":
         print(json.dumps(rebuild(settings), indent=2))
         return 0
@@ -87,6 +96,10 @@ def main(argv: list[str] | None = None) -> int:
         if command == "sync":
             print(json.dumps(brain.sync(), indent=2))
         elif command == "stats":
+            from second_brain.usage import format_summary, summarize, usage_path
+
+            summary = summarize(usage_path(settings.db_path))
+            print(format_summary(summary))
             print(json.dumps(brain.db.stats(), indent=2))
         elif command == "search":
             brain.sync()

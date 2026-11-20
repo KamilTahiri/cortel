@@ -35,7 +35,8 @@ def corpus(brain):
 def test_exact_identifier_match_ranks_first(brain, corpus):
     res = brain.search_index("ERR_ASSET_0x7F")
     assert res[0]["id"] == corpus["oom"]["id"]
-    assert set(res[0]) == {"id", "title", "type", "project", "status", "summary", "relates_to", "updated_at"}
+    assert set(res[0]) == {"id", "title", "type", "project", "status", "summary", "relates_to",
+                          "supersedes", "updated_at"}
     assert "body" not in json.dumps(res)
 
 
