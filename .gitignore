@@ -1,0 +1,10 @@
+.venv/
+.models/
+memory.db
+memory.db-*
+vault/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.egg-info/
+build/
