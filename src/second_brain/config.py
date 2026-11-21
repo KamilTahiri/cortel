@@ -7,6 +7,7 @@ Environment variables:
     SECOND_BRAIN_MODEL    fastembed model name (default: BAAI/bge-small-en-v1.5).
     SECOND_BRAIN_MODELS   Model cache directory (default: $HOME/.models).
     SECOND_BRAIN_EMBEDDER "fastembed" (default) or "hash" (offline fallback).
+    SECOND_BRAIN_MIN_SIMILARITY  Cosine floor for vector-only hits (default: per model).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ class Settings:
     model_name: str = DEFAULT_MODEL
     models_dir: Path | None = None
     embedder: str = "fastembed"
+    min_similarity: float | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -39,4 +41,10 @@ class Settings:
             model_name=os.environ.get("SECOND_BRAIN_MODEL", DEFAULT_MODEL),
             models_dir=models.resolve(),
             embedder=os.environ.get("SECOND_BRAIN_EMBEDDER", "fastembed").lower(),
+            min_similarity=_float_env("SECOND_BRAIN_MIN_SIMILARITY"),
         )
+
+
+def _float_env(name: str) -> float | None:
+    raw = os.environ.get(name, "").strip()
+    return float(raw) if raw else None

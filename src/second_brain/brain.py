@@ -1,4 +1,4 @@
-"""Service layer: the five memory operations, shared by the MCP server, CLI and tests."""
+"""Service layer: the memory operations, shared by the MCP server, CLI and tests."""
 
 from __future__ import annotations
 
@@ -26,7 +26,8 @@ class Brain:
         self.vault_dir = settings.vault_dir
         self.vault_dir.mkdir(parents=True, exist_ok=True)
         self.embedder = embedder or make_embedder(settings.embedder, settings.model_name, settings.models_dir)
-        self.db = Database(settings.db_path, self.vault_dir, self.embedder)
+        self.db = Database(settings.db_path, self.vault_dir, self.embedder,
+                           min_similarity=settings.min_similarity)
 
     def close(self) -> None:
         self.db.close()
@@ -192,19 +193,23 @@ class Brain:
 
     def update_memory(self, memory_id: str, title: str | None = None, summary: str | None = None,
                       body: str | None = None, old_text: str | None = None, new_text: str | None = None,
-                      tags: list[str] | None = None, relates_to: list[str] | None = None,
-                      source_ref: list[str] | None = None) -> dict:
+                      add_tags: list[str] | None = None, remove_tags: list[str] | None = None,
+                      add_relates_to: list[str] | None = None, remove_relates_to: list[str] | None = None,
+                      add_source_ref: list[str] | None = None,
+                      remove_source_ref: list[str] | None = None) -> dict:
         """Minor in-place correction (typo, metadata, code pointer). Keeps id, type, project,
-        status, `created`, file path and the supersede chain; bumps `updated`. Fields left as
-        None are unchanged; a list argument replaces the whole list ([] clears it).
-        `old_text` -> `new_text` patches the body and must match exactly once. Real decision
-        changes belong in supersede_memory, so a large body rewrite returns a warning."""
+        status, `created`, file path, unknown frontmatter keys and the supersede chain; bumps
+        `updated`. Lists are only edited item by item (add_*/remove_*), so an LLM that "adds a
+        tag" can't wipe the others. `old_text` -> `new_text` patches the body and must match
+        exactly once. The result carries `previous` values for every changed field but the body.
+        Real decision changes belong in supersede_memory, so a large rewrite warns."""
         if body is not None and old_text is not None:
             raise ValueError("pass either body (full replacement) or old_text/new_text (patch), not both")
         if (old_text is None) != (new_text is None):
             raise ValueError("old_text and new_text must be given together")
         if old_text is not None and not old_text:
             raise ValueError("old_text must not be empty")
+        warnings: list[str] = []
         with self.db.lock:
             row = self.db.get_node(memory_id)
             if row is None:
@@ -212,12 +217,14 @@ class Brain:
             path = self.db.abspath(row["filepath"])
             mem, _ = read_file(path)  # Markdown is the source of truth
             original_body = mem.body
-            changed: list[str] = []
+            previous: dict = {}
 
             def put(name: str, value) -> None:
-                if value is not None and getattr(mem, name) != value:
+                current = getattr(mem, name)
+                if value is not None and current != value:
+                    if name != "body":
+                        previous[name] = list(current) if isinstance(current, list) else current
                     setattr(mem, name, value)
-                    changed.append(name)
 
             put("title", title.strip() if title is not None else None)
             put("summary", summary.strip() if summary is not None else None)
@@ -228,27 +235,83 @@ class Brain:
                 put("body", mem.body.replace(old_text, new_text))
             elif body is not None and body.strip("\r\n") != mem.body.strip("\r\n"):
                 put("body", body)
-            put("tags", _clean_list(tags) if tags is not None else None)
-            relates = None
-            if relates_to is not None:
-                relates = [r for r in _clean_list(relates_to) if r != memory_id]
-                put("relates_to", relates)
-            put("source_ref", _clean_list(source_ref) if source_ref is not None else None)
+            added_links: list[str] = []
+            for name, add, remove, fold in (("tags", add_tags, remove_tags, True),
+                                             ("relates_to", add_relates_to, remove_relates_to, False),
+                                             ("source_ref", add_source_ref, remove_source_ref, False)):
+                current = list(getattr(mem, name))
+                new_list, missing = _edit_list(current, add, remove, fold,
+                                               skip=memory_id if name == "relates_to" else None)
+                if missing:
+                    warnings.append(f"remove_{name}: not present {missing}")
+                if name == "relates_to":
+                    added_links = [i for i in new_list if i not in current]
+                put(name, new_list)
+            changed = [f for f in ("title", "summary", "body", "tags", "relates_to", "source_ref")
+                       if f in previous or (f == "body" and mem.body != original_body)]
             if not changed:
-                return {"id": memory_id, "filepath": str(path), "status": "unchanged"}
+                out = {"id": memory_id, "filepath": str(path), "status": "unchanged"}
+                if warnings:
+                    out["warnings"] = warnings
+                return out
             mem.updated = utc_now()
             mem.validate()
             write_file(path, mem)
             self.db.index_file(path)
 
         result = {"id": memory_id, "filepath": str(path), "status": "updated", "changed": changed}
-        warnings = self._link_warnings(relates) if relates else []
+        if previous:
+            result["previous"] = previous
+        if added_links:
+            warnings += self._link_warnings(added_links)
         if "body" in changed and _rewrite_ratio(original_body, mem.body) > 0.5:
             warnings.append("large body rewrite: if the decision itself changed, use supersede_memory "
                             "so the old version stays in history")
         if warnings:
             result["warnings"] = warnings
         return result
+
+    def archive_memory(self, memory_id: str, reason: str) -> dict:
+        """Retire an active memory that has no replacement (feature removed, approach
+        abandoned): status -> archived, and the reason is appended to the body. Archived
+        memories leave default searches; read_memory still returns them with a warning."""
+        reason = " ".join((reason or "").split())
+        if not reason:
+            raise ValueError("reason must not be empty: say why this memory no longer applies")
+        with self.db.lock:
+            row = self.db.get_node(memory_id)
+            if row is None:
+                raise ValueError(f"unknown memory id: {memory_id}")
+            path = self.db.abspath(row["filepath"])
+            mem, _ = read_file(path)
+            if mem.status != "active":
+                hint = f" (superseded_by: {mem.superseded_by})" if mem.superseded_by else ""
+                raise ValueError(f"{memory_id} is {mem.status}, only active memories can be archived{hint}")
+            now = utc_now()
+            mem.status = "archived"
+            mem.updated = now
+            mem.body = mem.body.rstrip() + f"\n\n**Archived {now[:10]}:** {reason}\n"
+            write_file(path, mem)
+            self.db.index_file(path)
+        return {"id": memory_id, "filepath": str(path), "status": "archived"}
+
+
+def _edit_list(current: list[str], add: list[str] | None, remove: list[str] | None, fold: bool,
+               skip: str | None = None) -> tuple[list[str], list[str]]:
+    """Apply removals, then additions. Returns (new list, removals that matched nothing).
+    `fold` makes matching case-insensitive (tags)."""
+    key = (lambda v: v.casefold()) if fold else (lambda v: v)
+    out = list(current)
+    missing = []
+    for item in _clean_list(remove):
+        kept = [v for v in out if key(v) != key(item)]
+        if len(kept) == len(out):
+            missing.append(item)
+        out = kept
+    for item in _clean_list(add):
+        if item != skip and key(item) not in {key(v) for v in out}:
+            out.append(item)
+    return out, missing
 
 
 def _rewrite_ratio(old: str, new: str) -> float:

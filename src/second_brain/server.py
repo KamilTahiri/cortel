@@ -26,11 +26,13 @@ already visible in code, comments, README/AGENTS.md or git history. Pass source_
 paths, file:line or commit SHAs) so stale memories are easy to spot later."""
 
 INSTRUCTIONS = f"""Persistent project memory (decisions, architecture, bug fixes, workflows).
-Workflow: 1) search_index for compact summaries (project filter is case-insensitive);
-2) traverse_graph to follow links; 3) read_memory only for the ids you actually need.
+Workflow: 1) search_index for compact summaries (project filter is case-insensitive; [] means
+nothing relevant was found); 2) traverse_graph to follow links; 3) read_memory only for the
+ids you actually need.
 {SAVE_CRITERIA}
-Search before writing. When a decision changes, call supersede_memory (keeps history);
-for typos, metadata or code-pointer fixes, call update_memory (edits in place)."""
+Search before writing. Lifecycle: decision changed -> supersede_memory (keeps history);
+feature/approach removed with no replacement -> archive_memory; typo, metadata, tag, link or
+code-pointer fix -> update_memory (edits in place, lists via add_*/remove_*)."""
 
 mcp = _Server("second-brain", instructions=INSTRUCTIONS)
 
@@ -54,14 +56,26 @@ def _json(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
 
 
+def _compact(obj):
+    """Drop absolute file paths from tool responses: agents work by id, and a Windows path
+    costs ~30 tokens per memory. (The Brain API and CLI keep them.)"""
+    if isinstance(obj, list):
+        return [_compact(o) for o in obj]
+    if isinstance(obj, dict):
+        return {k: v for k, v in obj.items() if k != "filepath"}
+    return obj
+
+
 @mcp.tool(structured_output=False)
 @logged(_usage_file)
 def search_index(query: str, project: str | None = None, include_history: bool = False,
                  limit: int = 8) -> str:
     """Hybrid keyword + semantic search over memories. Returns compact summaries only
-    (no bodies). Only active memories unless include_history=true. project is matched
-    case-insensitively; if it names no known project the result is
-    {"results": [], "hint": "..."} listing the available projects."""
+    (no bodies); [] means nothing relevant. Only active memories unless include_history=true.
+    Memories containing every identifier in the query (error code, file path, SHA) rank
+    first. Fields that are empty or implied are omitted: status (when active), project (when
+    filtered), relates_to, supersedes. project is matched case-insensitively; if it names no
+    known project the result is {"results": [], "hint": "..."} listing the available projects."""
     return _json(get_brain().search_index(query, project, include_history, limit))
 
 
@@ -76,7 +90,7 @@ def traverse_graph(memory_id: str, depth: int = 1, include_history: bool = False
 @logged(_usage_file)
 def read_memory(ids: list[str]) -> str:
     """Full frontmatter + Markdown body for the given memory ids."""
-    return _json(get_brain().read_memory(ids))
+    return _json(_compact(get_brain().read_memory(ids)))
 
 
 @mcp.tool(structured_output=False)
@@ -89,8 +103,8 @@ def write_memory(title: str, type: str, project: str, summary: str, body: str,
     source_ref: code pointers (file paths, file:line, commit SHAs) the memory is about.
     project reuses an existing spelling case-insensitively (the result says which).
     Search first; if a memory on the topic exists, use supersede_memory or update_memory."""
-    return _json(get_brain().write_memory(title, type, project, summary, body, tags, relates_to,
-                                          source_ref))
+    return _json(_compact(get_brain().write_memory(title, type, project, summary, body, tags,
+                                                   relates_to, source_ref)))
 
 
 @mcp.tool(structured_output=False)
@@ -101,23 +115,38 @@ def supersede_memory(old_id: str, title: str, summary: str, body: str,
     """Use when the decision/knowledge itself changed: creates a new active memory (same
     project/type) and marks old_id as superseded, so it leaves default searches but stays in
     history. For typos, metadata or code-pointer fixes use update_memory instead."""
-    return _json(get_brain().supersede_memory(old_id, title, summary, body, tags, relates_to,
-                                              source_ref))
+    return _json(_compact(get_brain().supersede_memory(old_id, title, summary, body, tags,
+                                                       relates_to, source_ref)))
 
 
 @mcp.tool(structured_output=False)
 @logged(_usage_file)
 def update_memory(memory_id: str, title: str | None = None, summary: str | None = None,
                   body: str | None = None, old_text: str | None = None, new_text: str | None = None,
-                  tags: list[str] | None = None, relates_to: list[str] | None = None,
-                  source_ref: list[str] | None = None) -> str:
+                  add_tags: list[str] | None = None, remove_tags: list[str] | None = None,
+                  add_relates_to: list[str] | None = None, remove_relates_to: list[str] | None = None,
+                  add_source_ref: list[str] | None = None,
+                  remove_source_ref: list[str] | None = None) -> str:
     """Minor in-place correction of an existing memory (typo, wording, tags, links, code
-    pointers) that keeps its id and history. Omitted fields stay unchanged; list fields replace
-    the whole list ([] clears). Prefer the cheap body patch old_text -> new_text (old_text must
-    match exactly once) over resending the full body. NOT for changed decisions: use
-    supersede_memory so the old version stays in history."""
-    return _json(get_brain().update_memory(memory_id, title, summary, body, old_text, new_text,
-                                           tags, relates_to, source_ref))
+    pointers) that keeps its id and history. Omitted fields stay unchanged. Lists change only
+    item by item: add_tags/remove_tags, add_relates_to/remove_relates_to,
+    add_source_ref/remove_source_ref (to repoint a moved file: remove the old path, add the new
+    one). Prefer the body patch old_text -> new_text (old_text must match exactly once) over
+    resending the full body. The result lists `previous` values of changed fields. NOT for
+    changed decisions: use supersede_memory so the old version stays in history."""
+    return _json(_compact(get_brain().update_memory(
+        memory_id, title, summary, body, old_text, new_text, add_tags, remove_tags,
+        add_relates_to, remove_relates_to, add_source_ref, remove_source_ref)))
+
+
+@mcp.tool(structured_output=False)
+@logged(_usage_file)
+def archive_memory(memory_id: str, reason: str) -> str:
+    """Retire an active memory that no longer applies and has NO replacement (feature deleted,
+    approach abandoned, tool removed). Sets status archived and appends the reason to the
+    body; it leaves default searches but stays readable. If something replaces it, use
+    supersede_memory instead."""
+    return _json(_compact(get_brain().archive_memory(memory_id, reason)))
 
 
 def run() -> None:

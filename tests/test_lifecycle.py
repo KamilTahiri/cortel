@@ -91,12 +91,13 @@ def test_search_index_reports_supersedes_links(brain):
 
     history = {r["id"]: r for r in brain.search_index("authenticate users", include_history=True)}
     assert history[new_id]["supersedes"] == old["id"]
-    assert history[new_id]["superseded_by"] is None
-    assert history[old["id"]]["supersedes"] is None
+    assert "superseded_by" not in history[new_id]  # unset links are omitted, not null
+    assert "supersedes" not in history[old["id"]]
     assert history[old["id"]]["superseded_by"] == new_id
+    assert history[old["id"]]["status"] == "superseded" and "status" not in history[new_id]
 
     plain = brain.write_memory("Unrelated note", "note", "app", "Authenticate users note.", "Body.")
-    assert {r["id"]: r for r in brain.search_index("authenticate users")}[plain["id"]]["supersedes"] is None
+    assert "supersedes" not in {r["id"]: r for r in brain.search_index("authenticate users")}[plain["id"]]
 
 
 def test_traverse_follows_supersede_edges_both_ways(brain):

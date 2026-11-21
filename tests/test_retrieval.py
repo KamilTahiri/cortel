@@ -35,8 +35,8 @@ def corpus(brain):
 def test_exact_identifier_match_ranks_first(brain, corpus):
     res = brain.search_index("ERR_ASSET_0x7F")
     assert res[0]["id"] == corpus["oom"]["id"]
-    assert set(res[0]) == {"id", "title", "type", "project", "status", "summary", "relates_to",
-                          "supersedes", "updated_at"}
+    # Trimmed payload: no status (active), no empty relates_to, no null supersedes.
+    assert set(res[0]) == {"id", "title", "type", "project", "summary", "updated_at"}
     assert "body" not in json.dumps(res)
 
 
@@ -51,8 +51,9 @@ def test_semantic_match_without_keyword_overlap(brain, corpus, embedder):
 
 def test_project_filter_and_limit(brain, corpus):
     res = brain.search_index("asset", project="polyforge", limit=2)
-    assert len(res) <= 2
-    assert all(r["project"] == "polyforge" for r in res)
+    assert 0 < len(res) <= 2
+    polyforge = {corpus[k]["id"] for k in ("oom", "fts", "deploy")}
+    assert all(r["id"] in polyforge and "project" not in r for r in res)  # implied by the filter
     res = brain.search_index("restaurant", project="webapp")
     assert corpus["cooking"]["id"] not in [r["id"] for r in res]
 

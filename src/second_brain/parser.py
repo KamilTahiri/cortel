@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -18,6 +19,23 @@ class ParseError(ValueError):
     pass
 
 
+class _Loader(yaml.SafeLoader):
+    """SafeLoader with YAML 1.2 booleans: only true/false are booleans, so `title: No`,
+    `tags: [on, off]` or `title: Yes` stay the strings the author wrote."""
+
+
+_Loader.yaml_implicit_resolvers = {
+    ch: [(tag, rx) for tag, rx in resolvers if tag != "tag:yaml.org,2002:bool"]
+    for ch, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+_Loader.add_implicit_resolver(
+    "tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"))
+
+
+def load_yaml(raw: str):
+    return yaml.load(raw, Loader=_Loader)  # noqa: S506 - SafeLoader subclass
+
+
 def split_frontmatter(text: str) -> tuple[dict, str]:
     text = text.lstrip("﻿")
     lines = text.splitlines(keepends=True)
@@ -28,7 +46,7 @@ def split_frontmatter(text: str) -> tuple[dict, str]:
             raw = "".join(lines[1:i])
             body = "".join(lines[i + 1 :])
             try:
-                meta = yaml.safe_load(raw) or {}
+                meta = load_yaml(raw) or {}
             except yaml.YAMLError as exc:
                 raise ParseError(f"invalid YAML frontmatter: {exc}") from exc
             if not isinstance(meta, dict):

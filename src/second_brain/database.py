@@ -20,7 +20,7 @@ from typing import Iterator
 import numpy as np
 
 from second_brain.embeddings import Embedder
-from second_brain.models import Memory, project_key
+from second_brain.models import Memory, project_key, utc_now
 from second_brain.parser import ParseError, read_file
 
 log = logging.getLogger(__name__)
@@ -56,6 +56,11 @@ CREATE TABLE IF NOT EXISTS edges (
     PRIMARY KEY (source_id, target_id, relation_type)
 );
 CREATE INDEX IF NOT EXISTS idx_edges_target ON edges(target_id);
+CREATE TABLE IF NOT EXISTS parse_errors (
+    filepath TEXT PRIMARY KEY,
+    error    TEXT NOT NULL,
+    seen_at  TEXT NOT NULL
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
     id, title, summary, tags, body,
     tokenize = "porter unicode61 tokenchars '_'"
@@ -91,6 +96,9 @@ class _SqliteVecStore:
 
     def delete(self, node_id: str) -> None:
         self.conn.execute("DELETE FROM nodes_vec WHERE id = ?", (node_id,))
+
+    def clear(self) -> None:
+        self.conn.execute("DELETE FROM nodes_vec")
 
     def has(self, node_id: str) -> bool:
         return self.conn.execute("SELECT 1 FROM nodes_vec WHERE id = ?", (node_id,)).fetchone() is not None
@@ -129,6 +137,9 @@ class _NumpyVecStore:
     def delete(self, node_id: str) -> None:
         self.conn.execute("DELETE FROM nodes_vec WHERE id = ?", (node_id,))
 
+    def clear(self) -> None:
+        self.conn.execute("DELETE FROM nodes_vec")
+
     def has(self, node_id: str) -> bool:
         return self.conn.execute("SELECT 1 FROM nodes_vec WHERE id = ?", (node_id,)).fetchone() is not None
 
@@ -165,12 +176,48 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# Function words that would otherwise turn every natural-language query into a keyword hit
+# on every memory ("how do I ..." matches anything containing "do"), defeating the
+# similarity threshold. Only dropped while at least one content word remains.
+STOPWORDS = frozenset("""
+a an and are as at be been but by can do does did for from had has have how i if in into is it
+its me my no not of on or our so than that the their them then there these they this to was we
+were what when where which who why will with you your
+""".split())
+
+_IDENT_EDGE = "\"'`()[]{}<>,;:!?"
+
+
+def _quote(term: str) -> str:
+    return '"' + term.replace('"', '""') + '"'
+
+
 def build_fts_query(query: str, max_terms: int = 32) -> str | None:
     """Turn free text into a safe FTS5 OR-query of quoted terms (BM25 does the ranking)."""
-    terms = list(dict.fromkeys(t for t in re.findall(r"\w+", query, flags=re.UNICODE)))[:max_terms]
+    terms = list(dict.fromkeys(t for t in re.findall(r"\w+", query, flags=re.UNICODE)))
+    content = [t for t in terms if t.lower() not in STOPWORDS]
+    terms = (content or terms)[:max_terms]
     if not terms:
         return None
-    return " OR ".join('"' + t.replace('"', '""') + '"' for t in terms)
+    return " OR ".join(_quote(t) for t in terms)
+
+
+def identifier_tokens(query: str) -> list[str]:
+    """Identifier-like words of a query: error codes, file paths, versions, SHAs, snake_case
+    (anything with `_`, a digit, `.` or `/`). Memories containing all of them rank first."""
+    out = []
+    for raw in query.split():
+        tok = raw.strip(_IDENT_EDGE).rstrip(".")
+        if len(tok) >= 3 and re.search(r"[_\d./]", tok) and re.search(r"[^\W_]", tok):
+            out.append(tok)
+    return list(dict.fromkeys(out))
+
+
+# Content-free probe queries. A memory's mean similarity to them is its "baseline": with
+# bge-small every text scores ~0.5-0.6 against anything, and generic memories score higher,
+# so a vector-only hit must also beat its own baseline by `min_margin`.
+BASELINE_ANCHORS = ("test", "hello world", "something", "a b c", "random words", "lorem", "the",
+                    "query", "zzz", "asdfgh")
 
 
 @dataclass
@@ -185,21 +232,32 @@ class _Parsed:
 
 
 class Database:
-    def __init__(self, db_path: Path, vault_dir: Path, embedder: Embedder):
+    def __init__(self, db_path: Path, vault_dir: Path, embedder: Embedder,
+                 min_similarity: float | None = None):
         self.db_path = Path(db_path)
         self.vault_dir = Path(vault_dir).resolve()
         self.embedder = embedder
+        # Vector-only hits below this cosine similarity are dropped, so unrelated queries can
+        # return []. Calibrated per model (see embeddings.MIN_SIMILARITY).
+        self.min_similarity = (min_similarity if min_similarity is not None
+                               else getattr(embedder, "min_similarity", None))
+        self.min_margin = getattr(embedder, "min_margin", None)
+        self._baselines: dict[str, float] | None = None  # node id -> mean anchor similarity
         self.lock = threading.RLock()
         self._tx_depth = 0
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(str(self.db_path), check_same_thread=False, isolation_level=None)
         self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA journal_mode=WAL")
-        self.conn.execute("PRAGMA synchronous=NORMAL")
-        self.conn.execute("PRAGMA busy_timeout=10000")
-        store_cls = _SqliteVecStore if _load_sqlite_vec(self.conn) else _NumpyVecStore
-        self.vec = store_cls(self.conn, embedder.dim)
-        self._init_schema()
+        try:
+            self.conn.execute("PRAGMA busy_timeout=10000")
+            self.conn.execute("PRAGMA journal_mode=WAL")
+            self.conn.execute("PRAGMA synchronous=NORMAL")
+            store_cls = _SqliteVecStore if _load_sqlite_vec(self.conn) else _NumpyVecStore
+            self.vec = store_cls(self.conn, embedder.dim)
+            self._init_schema()
+        except BaseException:
+            self.conn.close()  # e.g. a corrupt file: don't keep it locked (Windows)
+            raise
 
     # ------------------------------------------------------------------ plumbing
 
@@ -285,6 +343,31 @@ class Database:
     def relates_to_map(self, ids: list[str]) -> dict[str, list[str]]:
         return self.edge_map(ids, "relates_to")
 
+    def resolve_link(self, target: str, follow_supersedes: bool = True) -> str | None:
+        """Where a link should point now: None if the target no longer exists; with
+        follow_supersedes, a superseded target is replaced by its latest existing successor."""
+        node = self.get_node(target)
+        if node is None:
+            return None
+        seen = {target}
+        while follow_supersedes and node["status"] == "superseded":
+            nxt = self.conn.execute(
+                "SELECT target_id FROM edges WHERE source_id = ? AND relation_type = 'superseded_by' "
+                "ORDER BY target_id LIMIT 1", (target,)).fetchone()
+            if nxt is None or nxt[0] in seen:
+                break
+            nxt_node = self.get_node(nxt[0])
+            if nxt_node is None:
+                break
+            target, node = nxt[0], nxt_node
+            seen.add(target)
+        return target
+
+    def parse_errors(self) -> list[dict]:
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(
+                "SELECT filepath, error, seen_at FROM parse_errors ORDER BY filepath")]
+
     def stats(self) -> dict:
         with self.lock:
             c = self.conn
@@ -299,7 +382,8 @@ class Database:
 
     # ------------------------------------------------------------------ indexing
 
-    def _parse(self, path: Path) -> _Parsed | None:
+    def _parse(self, path: Path) -> _Parsed | str | None:
+        """Parsed file, an error message if it exists but can't be parsed, or None if gone."""
         path = Path(path)
         try:
             mem, chash = read_file(path)
@@ -307,28 +391,40 @@ class Database:
             return None
         except (ParseError, UnicodeDecodeError, OSError) as exc:
             log.warning("skipping %s: %s", path, exc)
-            return None
+            return str(exc) or type(exc).__name__
         return _Parsed(path=path, rel=self.rel(path), mem=mem, chash=chash)
 
-    def index_files(self, paths: list[Path]) -> dict[str, int]:
+    def index_files(self, paths: list[Path], rebuild: bool = False) -> dict[str, int]:
         """Index (or re-index) Markdown files. Unchanged files are skipped by content hash,
         moved files only get their filepath updated, and embeddings are only recomputed
-        when the embedded text changed. All writes happen in one transaction."""
-        counts = {"indexed": 0, "moved": 0, "unchanged": 0, "skipped": 0}
-        parsed = [p for p in (self._parse(Path(x)) for x in paths)]
+        when the embedded text changed. All writes happen in one transaction.
+
+        A file that stops parsing loses its (now stale) index row and is recorded in
+        `parse_errors` (see `doctor`). With rebuild=True every table is cleared and refilled
+        in that same transaction (embeddings are computed before it starts)."""
+        counts = {"indexed": 0, "moved": 0, "unchanged": 0, "skipped": 0, "unparseable": 0}
+        parsed = [(Path(x), self._parse(Path(x))) for x in paths]
         with self.lock:
             plans: list[tuple[_Parsed, bool]] = []
             seen: dict[str, str] = {}
-            for item in parsed:
+            failed: list[tuple[str, str]] = []
+            ok_paths: list[str] = []
+            for path, item in parsed:
                 if item is None:
                     counts["skipped"] += 1
+                    continue
+                if isinstance(item, str):
+                    counts["skipped"] += 1
+                    counts["unparseable"] += 1
+                    failed.append((self.rel(path), item))
                     continue
                 mem = item.mem
                 if mem.id in seen and seen[mem.id] != item.rel:
                     log.warning("duplicate id %s in %s and %s; ignoring the latter", mem.id, seen[mem.id], item.rel)
                     counts["skipped"] += 1
                     continue
-                existing = self.get_node(mem.id)
+                ok_paths.append(item.rel)
+                existing = None if rebuild else self.get_node(mem.id)
                 if existing is not None and existing["filepath"] != item.rel:
                     other = self.abspath(existing["filepath"])
                     if other.exists() and not _same_file(other, item.path):
@@ -341,7 +437,8 @@ class Database:
                 seen[mem.id] = item.rel
                 embed_hash = _sha(mem.embedding_text())
                 needs_embed = (
-                    existing is None
+                    rebuild
+                    or existing is None
                     or existing["embed_hash"] != embed_hash
                     or not self.vec.has(mem.id)
                 )
@@ -364,6 +461,18 @@ class Database:
                 vectors = {it.mem.id: mat[i] for i, it in enumerate(to_embed)}
 
             with self.transaction() as c:
+                if rebuild:
+                    for table in ("nodes", "edges", "nodes_fts", "parse_errors"):
+                        c.execute(f"DELETE FROM {table}")
+                    self.vec.clear()
+                    self._baselines = None
+                for rel, error in failed:
+                    stale = self.node_by_path(rel)
+                    if stale is not None:  # don't keep serving the last good version silently
+                        self._delete_node(stale["id"])
+                    c.execute("INSERT OR REPLACE INTO parse_errors(filepath, error, seen_at) VALUES (?,?,?)",
+                              (rel, error, utc_now()))
+                c.executemany("DELETE FROM parse_errors WHERE filepath = ?", [(r,) for r in ok_paths])
                 for item, need in plans:
                     existing = self.get_node(item.mem.id)
                     if existing is not None and existing["content_hash"] == item.chash and not need:
@@ -416,6 +525,7 @@ class Database:
         )
         if vector is not None:
             self.vec.upsert(mem.id, vector)
+            self._baselines = None
 
     def _delete_node(self, node_id: str) -> None:
         # Only the node's own (outgoing) edges are removed: incoming edges are declared in
@@ -424,22 +534,34 @@ class Database:
         self.conn.execute("DELETE FROM edges WHERE source_id = ?", (node_id,))
         self.conn.execute("DELETE FROM nodes_fts WHERE id = ?", (node_id,))
         self.vec.delete(node_id)
+        self._baselines = None
 
     def remove_path(self, path: Path | str) -> str | None:
         """Remove the node stored at `path`, but only if that file is really gone
         (guards against delete events that are actually the first half of a move)."""
         rel = path if isinstance(path, str) else self.rel(Path(path))
         with self.lock:
-            row = self.node_by_path(rel)
-            if row is None or self.abspath(rel).exists():
+            if self.abspath(rel).exists():
                 return None
+            row = self.node_by_path(rel)
             with self.transaction():
-                self._delete_node(row["id"])
-            return row["id"]
+                self.conn.execute("DELETE FROM parse_errors WHERE filepath = ?", (rel,))
+                if row is not None:
+                    self._delete_node(row["id"])
+            return row["id"] if row is not None else None
+
+    def vault_files(self) -> list[Path]:
+        return sorted(p for p in self.vault_dir.rglob("*.md") if p.is_file() and not _hidden(p, self.vault_dir))
+
+    def rebuild(self) -> dict[str, int]:
+        """Clear and repopulate every index table from the vault inside one transaction, in the
+        existing database file (works while other server instances have it open)."""
+        with self.lock:
+            return self.index_files(self.vault_files(), rebuild=True)
 
     def sync_vault(self) -> dict[str, int]:
         """Reconcile the index with the vault: index new/changed files, drop vanished ones."""
-        files = [p for p in self.vault_dir.rglob("*.md") if p.is_file() and not _hidden(p, self.vault_dir)]
+        files = self.vault_files()
         with self.lock:
             counts = self.index_files(files)
             present = {self.rel(p) for p in files}
@@ -449,6 +571,9 @@ class Database:
                     if row["filepath"] not in present and not self.abspath(row["filepath"]).exists():
                         self._delete_node(row["id"])
                         removed += 1
+                for row in self.conn.execute("SELECT filepath FROM parse_errors").fetchall():
+                    if row[0] not in present:
+                        self.conn.execute("DELETE FROM parse_errors WHERE filepath = ?", (row[0],))
             counts["removed"] = removed
             return counts
 
@@ -476,41 +601,69 @@ class Database:
             params.extend(projects)
         return (" AND ".join(clauses) or "1=1"), params
 
+    def _baseline(self) -> dict[str, float]:
+        """Mean similarity of every stored vector to the content-free anchors (cached until a
+        vector changes)."""
+        if self._baselines is None:
+            sums: dict[str, float] = {}
+            for anchor in BASELINE_ANCHORS:
+                for node_id, sim in self.vec.search(self.embedder.embed_query(anchor)):
+                    sums[node_id] = sums.get(node_id, 0.0) + sim
+            self._baselines = {k: v / len(BASELINE_ANCHORS) for k, v in sums.items()}
+        return self._baselines
+
+    def _relevant(self, hits: list[tuple[str, float]]) -> list[tuple[str, float]]:
+        """Keep vector hits that clear the model's absolute floor and beat their own baseline."""
+        if self.min_similarity is not None:
+            hits = [(i, s) for i, s in hits if s >= self.min_similarity]
+        if self.min_margin is not None and hits:
+            base = self._baseline()
+            default = sum(base.values()) / len(base) if base else 0.0
+            hits = [(i, s) for i, s in hits if s - base.get(i, default) >= self.min_margin]
+        return hits
+
+    def _fts_ids(self, match: str, where: str, params: list) -> list[str]:
+        try:
+            return [r[0] for r in self.conn.execute(
+                f"""SELECT n.id FROM nodes_fts f JOIN nodes n ON n.id = f.id
+                    WHERE nodes_fts MATCH ? AND {where}
+                    ORDER BY round(bm25(nodes_fts, 10.0, 10.0, 5.0, 3.0, 1.0), 6), n.id LIMIT {CANDIDATES}""",
+                [match, *params])]
+        except sqlite3.OperationalError as exc:  # never let an odd query break search
+            log.warning("FTS query %r failed: %s", match, exc)
+            return []
+
     def search(self, query: str, project: str | None = None, include_history: bool = False,
                limit: int = 8) -> list[dict]:
-        """`project` matches case-insensitively (all stored spellings of that name)."""
+        """Hybrid search. Output is trimmed for tokens: `status` only when not active,
+        `project` only without a project filter, `relates_to`/`supersedes`/`superseded_by`
+        only when set. `project` matches case-insensitively (all stored spellings)."""
         limit = max(1, min(int(limit), 50))
         projects = self.project_variants(project) if project else None
         if projects == []:
             return []
         where, params = self._filter_sql(projects, include_history)
         with self.lock:
-            fts_ids: list[str] = []
             match = build_fts_query(query)
-            if match:
-                fts_ids = [
-                    r[0]
-                    for r in self.conn.execute(
-                        f"""SELECT n.id FROM nodes_fts f JOIN nodes n ON n.id = f.id
-                            WHERE nodes_fts MATCH ? AND {where}
-                            ORDER BY round(bm25(nodes_fts, 10.0, 10.0, 5.0, 3.0, 1.0), 6), n.id LIMIT {CANDIDATES}""",
-                        [match, *params],
-                    )
-                ]
+            fts_ids = self._fts_ids(match, where, params) if match else []
+            idents = identifier_tokens(query)
+            exact = set(self._fts_ids(" AND ".join(_quote(t) for t in idents), where, params)) if idents else set()
+
             allowed = {r[0] for r in self.conn.execute(f"SELECT n.id FROM nodes n WHERE {where}", params)}
             vec_ids: list[str] = []
             if allowed and query.strip():
                 qvec = self.embedder.embed_query(query)
-                hits = [(i, s) for i, s in self.vec.search(qvec) if i in allowed]
+                hits = self._relevant([(i, s) for i, s in self.vec.search(qvec) if i in allowed])
                 # Deterministic order (ties broken by id) so a rebuild yields identical rankings.
                 hits.sort(key=lambda h: (-round(h[1], 6), h[0]))
                 vec_ids = [i for i, _ in hits[:CANDIDATES]]
 
-            scores: dict[str, float] = {}
+            scores: dict[str, float] = {i: 0.0 for i in exact}
             for ranked in (fts_ids, vec_ids):
                 for rank, node_id in enumerate(ranked, start=1):
                     scores[node_id] = scores.get(node_id, 0.0) + 1.0 / (RRF_K + rank)
-            top = sorted(scores, key=lambda i: (-scores[i], i))[:limit]
+            # Memories containing every identifier of the query (error code, path, SHA) first.
+            top = sorted(scores, key=lambda i: (i not in exact, -scores[i], i))[:limit]
             if not top:
                 return []
             q = ",".join("?" * len(top))
@@ -522,19 +675,25 @@ class Database:
             for i in top:
                 if i not in rows:
                     continue
-                item = {
-                    "id": i,
-                    "title": rows[i]["title"],
-                    "type": rows[i]["type"],
-                    "project": rows[i]["project"],
-                    "status": rows[i]["status"],
-                    "summary": rows[i]["summary"],
-                    "relates_to": rel[i],
-                    "supersedes": (sup[i] or [None])[0],
-                    "updated_at": rows[i]["updated_at"],
-                }
-                if include_history:
-                    item["superseded_by"] = (sup_by[i] or [None])[0]
+                row = rows[i]
+                item = {"id": i, "title": row["title"], "type": row["type"]}
+                if projects is None:
+                    item["project"] = row["project"]
+                if row["status"] != "active":
+                    item["status"] = row["status"]
+                item["summary"] = row["summary"]
+                links = []
+                for target in rel[i]:  # drop dangling links; point superseded ones at the successor
+                    resolved = self.resolve_link(target, follow_supersedes=not include_history)
+                    if resolved and resolved != i and resolved not in links:
+                        links.append(resolved)
+                if links:
+                    item["relates_to"] = links
+                if sup[i]:
+                    item["supersedes"] = sup[i][0]
+                if include_history and sup_by[i]:
+                    item["superseded_by"] = sup_by[i][0]
+                item["updated_at"] = row["updated_at"]
                 results.append(item)
             return results
 

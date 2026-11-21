@@ -1,4 +1,4 @@
-"""Command line: `python -m second_brain [serve|rebuild|sync|stats|search]`."""
+"""Command line: `python -m second_brain [serve|rebuild|sync|stats|search|doctor]`."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import dataclasses
 import json
 import logging
 import os
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -29,14 +30,20 @@ def delete_db_files(db_path: Path) -> None:
 
 
 def rebuild(settings: Settings, embedder=None) -> dict:
-    """Wipe memory.db and rebuild everything from the Markdown vault."""
+    """Clear and repopulate the index from the Markdown vault in one transaction inside the
+    existing memory.db, so it works while MCP servers have the file open (Windows can't
+    delete an open file). Only an unreadable/corrupt database file is deleted and recreated."""
     from second_brain.brain import Brain
 
     start = time.perf_counter()
-    delete_db_files(settings.db_path)
-    brain = Brain(settings, embedder=embedder)
     try:
-        counts = brain.sync()
+        brain = Brain(settings, embedder=embedder)
+    except sqlite3.DatabaseError:
+        logging.getLogger(__name__).warning("index is unreadable; recreating %s", settings.db_path)
+        delete_db_files(settings.db_path)
+        brain = Brain(settings, embedder=embedder)
+    try:
+        counts = brain.db.rebuild()
         stats = brain.db.stats()
     finally:
         brain.close()
@@ -51,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("serve", help="run the MCP server over stdio (default)")
-    sub.add_parser("rebuild", help="delete memory.db and rebuild it from the vault")
+    sub.add_parser("rebuild", help="clear and rebuild the index from the vault (safe while servers run)")
     sub.add_parser("sync", help="incrementally reconcile the index with the vault")
     p_stats = sub.add_parser("stats", help="summarize MCP tool usage from usage.jsonl")
     p_stats.add_argument("--json", action="store_true", help="machine-readable output")
@@ -61,6 +68,12 @@ def main(argv: list[str] | None = None) -> int:
     p_search.add_argument("--project")
     p_search.add_argument("--history", action="store_true")
     p_search.add_argument("--limit", type=int, default=8)
+    p_doc = sub.add_parser("doctor", help="read-only health check of vault and index (exit 1 on issues)")
+    p_doc.add_argument("--repo", help="check active memories' source_ref paths/SHAs against this repository")
+    p_doc.add_argument("--project", help="project whose source_refs --repo checks (default: repo folder name)")
+    p_doc.add_argument("--fix", action="store_true",
+                       help="apply strictly safe fixes: lower-case status/type, sync the derived index")
+    p_doc.add_argument("--json", action="store_true", help="machine-readable output")
     args = parser.parse_args(argv)
 
     logging.basicConfig(stream=sys.stderr, level=logging.INFO if args.verbose else logging.WARNING,
@@ -84,6 +97,14 @@ def main(argv: list[str] | None = None) -> int:
         summary = summarize(usage_path(settings.db_path))
         print(json.dumps(summary, indent=2) if args.json else format_summary(summary))
         return 0
+
+    if command == "doctor":
+        from second_brain.doctor import format_report, run as run_doctor
+
+        report = run_doctor(settings, repo=Path(args.repo).expanduser() if args.repo else None,
+                            project=args.project, apply_fixes=args.fix)
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else format_report(report))
+        return 0 if report["ok"] else 1
 
     if command == "rebuild":
         print(json.dumps(rebuild(settings), indent=2))

@@ -100,6 +100,8 @@ def test_update_fixes_typos_in_place(brain, note):
     res = brain.update_memory(note["id"], title="Retry uploads with backoff",
                               summary="Uploads retry with exponential backoff.")
     assert res["status"] == "updated" and res["changed"] == ["title", "summary"]
+    assert res["previous"] == {"title": "Retry uploads with backof",
+                               "summary": "Uploads retry with exponentail backoff."}
     assert res["id"] == note["id"] and res["filepath"] == note["filepath"]  # same id, same file
     assert "warnings" not in res
 
@@ -131,33 +133,46 @@ def test_update_body_patch(brain, note):
         brain.update_memory(note["id"], body="new", old_text="three", new_text="four")
 
 
-def test_update_source_ref_tags_and_links(brain, note):
+def test_update_lists_item_by_item(brain, note):
     other = brain.write_memory("Upload limits", "note", "app", "Max 50 MB.", "Body.")
-    res = brain.update_memory(note["id"], source_ref=["src/upload/retry.py:42", "a1b2c3d"],
-                              tags=["uploads", "reliability"], relates_to=[other["id"], note["id"]])
+    res = brain.update_memory(note["id"], add_source_ref=["src/upload/retry.py:42", "a1b2c3d"],
+                              remove_source_ref=["src/uploader.py"], add_tags=["reliability"],
+                              add_relates_to=[other["id"], note["id"]])
     assert res["changed"] == ["tags", "relates_to", "source_ref"]
+    assert res["previous"] == {"tags": ["uploads"], "relates_to": [], "source_ref": ["src/uploader.py"]}
     [read] = brain.read_memory([note["id"]])
+    assert read["tags"] == ["uploads", "reliability"]  # adding a tag kept the existing one
     assert read["source_ref"] == ["src/upload/retry.py:42", "a1b2c3d"]
     assert read["relates_to"] == [other["id"]]  # self-links dropped
     assert [n["id"] for n in brain.traverse_graph(note["id"])] == [other["id"]]
     # Code pointers are keyword-searchable, so stale memories are easy to find by file or SHA.
     assert brain.search_index("a1b2c3d")[0]["id"] == note["id"]
 
-    res = brain.update_memory(note["id"], source_ref=[])
-    assert res["changed"] == ["source_ref"]
-    assert "source_ref" not in brain.read_memory([note["id"]])[0]
+    # Tags match case-insensitively; duplicates are not added twice.
+    res = brain.update_memory(note["id"], add_tags=["UPLOADS"], remove_tags=["Reliability"])
+    assert res["changed"] == ["tags"] and res["previous"]["tags"] == ["uploads", "reliability"]
+    assert brain.read_memory([note["id"]])[0]["tags"] == ["uploads"]
+
+    res = brain.update_memory(note["id"], remove_source_ref=["src/upload/retry.py:42", "a1b2c3d"],
+                              remove_relates_to=[other["id"]])
+    assert res["changed"] == ["relates_to", "source_ref"]
+    out = brain.read_memory([note["id"]])[0]
+    assert "source_ref" not in out and "relates_to" not in out
 
 
-def test_update_warns_on_unknown_links_and_big_rewrites(brain, note):
-    res = brain.update_memory(note["id"], relates_to=["dec_000000"])
+def test_update_warns_on_missing_removals_unknown_links_and_big_rewrites(brain, note):
+    res = brain.update_memory(note["id"], remove_tags=["nope"])
+    assert res["status"] == "unchanged" and "remove_tags: not present ['nope']" in res["warnings"]
+    res = brain.update_memory(note["id"], add_relates_to=["dec_000000"])
     assert any("dec_000000" in w for w in res["warnings"])
     res = brain.update_memory(note["id"], body="Completely different approach: queue jobs in Redis.")
     assert any("supersede_memory" in w for w in res["warnings"])
+    assert "body" not in res.get("previous", {})  # bodies are never echoed back
 
 
 def test_update_noop_and_unknown_id(brain, note):
     meta_before, _ = read_raw(Path(note["filepath"]))
-    res = brain.update_memory(note["id"], title="Retry uploads with backof", tags=["uploads"])
+    res = brain.update_memory(note["id"], title="Retry uploads with backof", add_tags=["uploads"])
     assert res["status"] == "unchanged"
     meta_after, _ = read_raw(Path(note["filepath"]))
     assert meta_after["updated"] == meta_before["updated"]

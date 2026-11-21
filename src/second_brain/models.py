@@ -17,6 +17,8 @@ MEMORY_TYPES: dict[str, str] = {
 }
 STATUSES = ("active", "superseded", "archived")
 RELATIONS = ("relates_to", "supersedes", "superseded_by")
+KNOWN_KEYS = frozenset({"id", "title", "type", "project", "status", "created", "updated", "supersedes",
+                        "superseded_by", "relates_to", "tags", "source_ref", "summary"})
 
 ID_RE = re.compile(r"^[a-z]+_[0-9a-f]{6}$")
 _INVALID_DIR_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -56,12 +58,24 @@ def safe_dirname(name: str) -> str:
     return cleaned or "default"
 
 
+def text(value: Any) -> str:
+    """Stringify a YAML scalar without losing falsy values (`No`, `0`, `false` stay text).
+    The parser already keeps `yes/no/on/off` as strings; this guards the remaining cases."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, datetime):
+        return normalize_timestamp(value)
+    return str(value).strip()
+
+
 def _str_list(value: Any) -> list[str]:
     if value is None:
         return []
-    if isinstance(value, str):
-        return [value] if value.strip() else []
-    return [str(v).strip() for v in value if v is not None and str(v).strip()]
+    if not isinstance(value, (list, tuple, set)):
+        value = [value]
+    return [t for t in (text(v) for v in value) if t]
 
 
 def _dedupe(items: list[str]) -> list[str]:
@@ -84,6 +98,9 @@ class Memory:
     source_ref: list[str] = field(default_factory=list)
     summary: str = ""
     body: str = ""
+    # Frontmatter keys this tool doesn't manage (aliases, Obsidian fields, ...). Preserved
+    # verbatim on every rewrite and written after the known keys.
+    extra: dict[str, Any] = field(default_factory=dict)
 
     def validate(self) -> None:
         if not self.id:
@@ -100,20 +117,22 @@ class Memory:
     @classmethod
     def from_frontmatter(cls, meta: dict[str, Any], body: str) -> "Memory":
         mem = cls(
-            id=str(meta.get("id") or "").strip(),
-            title=str(meta.get("title") or "").strip(),
-            type=str(meta.get("type") or "note").strip(),
-            project=str(meta.get("project") or "default").strip(),
-            status=str(meta.get("status") or "active").strip(),
+            id=text(meta.get("id")),
+            title=text(meta.get("title")),
+            # Case-normalised so `type: Decision` / `status: Active` don't drop the file.
+            type=text(meta.get("type")).lower() or "note",
+            project=text(meta.get("project")) or "default",
+            status=text(meta.get("status")).lower() or "active",
             created=normalize_timestamp(meta.get("created")),
             updated=normalize_timestamp(meta.get("updated") or meta.get("created")),
-            supersedes=(str(meta["supersedes"]).strip() or None) if meta.get("supersedes") else None,
-            superseded_by=(str(meta["superseded_by"]).strip() or None) if meta.get("superseded_by") else None,
+            supersedes=text(meta.get("supersedes")) or None,
+            superseded_by=text(meta.get("superseded_by")) or None,
             relates_to=_dedupe(_str_list(meta.get("relates_to"))),
             tags=_dedupe(_str_list(meta.get("tags"))),
             source_ref=_dedupe(_str_list(meta.get("source_ref"))),
-            summary=str(meta.get("summary") or "").strip(),
+            summary=text(meta.get("summary")),
             body=body,
+            extra={k: v for k, v in meta.items() if k not in KNOWN_KEYS},
         )
         mem.validate()
         return mem
@@ -134,6 +153,7 @@ class Memory:
             "tags": list(self.tags),
             "source_ref": list(self.source_ref),
             "summary": self.summary,
+            **{k: v for k, v in self.extra.items() if k not in KNOWN_KEYS},
         }
 
     def edges(self) -> list[tuple[str, str, str]]:

@@ -13,6 +13,18 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
+# Relevance gate for vector-only search hits (no keyword match), per model:
+# (absolute cosine floor, margin over the memory's own baseline similarity to content-free
+# anchor queries; see database.BASELINE_ANCHORS). Calibrated on bge-small-en-v1.5 with 27
+# nonsense/off-topic and 18 paraphrased queries (no keyword overlap): neither score alone
+# separates them, together they do (good: raw >= 0.609, margin >= 0.103; bad: raw <= 0.598
+# or margin <= 0.052). Re-checked by tests/test_relevance.py. Models not listed get no
+# gate. SECOND_BRAIN_MIN_SIMILARITY overrides the absolute floor.
+RELEVANCE = {
+    "BAAI/bge-small-en-v1.5": (0.60, 0.075),
+}
+HASH_MIN_SIMILARITY = 0.10
+
 _MODEL_DIMS = {
     "BAAI/bge-small-en-v1.5": 384,
     "sentence-transformers/all-MiniLM-L6-v2": 384,
@@ -44,6 +56,7 @@ class FastEmbedEmbedder:
         self._model = None
         self._lock = threading.Lock()
         self._dim = _MODEL_DIMS.get(model_name)
+        self.min_similarity, self.min_margin = RELEVANCE.get(model_name, (None, None))
 
     def _load(self):
         with self._lock:
@@ -84,6 +97,8 @@ class HashEmbedder:
     def __init__(self, dim: int = 384):
         self.name = f"hash-{dim}"
         self.dim = dim
+        self.min_similarity = HASH_MIN_SIMILARITY  # lexical only: no baseline margin needed
+        self.min_margin = None
 
     def _vec(self, text: str) -> np.ndarray:
         v = np.zeros(self.dim, dtype=np.float32)
