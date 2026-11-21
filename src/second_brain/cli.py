@@ -1,4 +1,4 @@
-"""Command line: `python -m second_brain [serve|rebuild|sync|stats|search|doctor]`."""
+"""Command line: `python -m second_brain [serve|rebuild|sync|stats|search|doctor|ui|hook-stop]`."""
 
 from __future__ import annotations
 
@@ -74,12 +74,20 @@ def main(argv: list[str] | None = None) -> int:
     p_doc.add_argument("--fix", action="store_true",
                        help="apply strictly safe fixes: lower-case status/type, sync the derived index")
     p_doc.add_argument("--json", action="store_true", help="machine-readable output")
+    p_ui = sub.add_parser("ui", help="local read-only web dashboard on 127.0.0.1")
+    p_ui.add_argument("--port", type=int, default=8765, help="port (a free one is used if it is taken)")
+    p_ui.add_argument("--no-browser", action="store_true", help="only print the URL")
+    sub.add_parser("hook-stop", help="opt-in Claude Code Stop hook (reads the hook JSON on stdin)")
     args = parser.parse_args(argv)
 
     logging.basicConfig(stream=sys.stderr, level=logging.INFO if args.verbose else logging.WARNING,
                         format="%(levelname)s %(name)s: %(message)s")
     command = args.command or "serve"
     settings = _settings(args)
+    if command != "serve":  # the MCP stdio transport manages its own streams
+        for stream in (sys.stdout, sys.stderr):  # Windows consoles default to cp1252
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
 
     if command == "serve":
         if args.vault:
@@ -96,6 +104,17 @@ def main(argv: list[str] | None = None) -> int:
 
         summary = summarize(usage_path(settings.db_path))
         print(json.dumps(summary, indent=2) if args.json else format_summary(summary))
+        return 0
+
+    if command == "hook-stop":
+        from second_brain.hooks import run_stop_hook
+
+        return run_stop_hook(settings.db_path.parent / ".hook_state")
+
+    if command == "ui":
+        from second_brain.ui import serve
+
+        serve(settings, port=args.port, open_browser=not args.no_browser)
         return 0
 
     if command == "doctor":

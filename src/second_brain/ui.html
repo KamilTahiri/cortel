@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Second Brain</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #F3F4F8;
+  --surface: #FFFFFF;
+  --panel: #ECEEF4;
+  --raised: #FFFFFF;
+  --text: #1A1D27;
+  --muted: #545B6E;
+  --edge: #7A8194;
+  --divider: #DADDE6;
+  --accent-text: #4433B8;
+  --accent-fill: #4B38C7;
+  --accent-soft: #ECE9FC;
+  --on-accent: #FFFFFF;
+  --focus: #4B38C7;
+  --code-bg: #F1F2F6;
+  --st-active-bg: #DDF3E6; --st-active-fg: #12603A; --st-active-edge: #3E9A69;
+  --st-superseded-bg: #FCEFD5; --st-superseded-fg: #7A4A00; --st-superseded-edge: #B88123;
+  --st-archived-bg: #E6E8EE; --st-archived-fg: #3D4354; --st-archived-edge: #7D8496;
+  --type-bg: #E4EEFB; --type-fg: #18467E; --type-edge: #5B86BE;
+  --danger-fg: #A3201A;
+  --ok-fg: #12603A; --ok-bg: #DDF3E6; --ok-edge: #3E9A69;
+  --shadow: 0 1px 2px rgba(20, 24, 40, .06), 0 4px 14px rgba(20, 24, 40, .06);
+  --r-badge: 4px; --r-ctl: 6px; --r-card: 10px;
+  --fs-xs: 12.5px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 17px; --fs-xl: 24px;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  --sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111318;
+  --surface: #191C23;
+  --panel: #222631;
+  --raised: #262A36;
+  --text: #E9EBF1;
+  --muted: #AAB0C1;
+  --edge: #737A8F;
+  --divider: #2E3340;
+  --accent-text: #B1A6FF;
+  --accent-fill: #5A47E0;
+  --accent-soft: #2C2752;
+  --on-accent: #FFFFFF;
+  --focus: #B1A6FF;
+  --code-bg: #14171D;
+  --st-active-bg: #163A27; --st-active-fg: #8FE0B3; --st-active-edge: #3E9A69;
+  --st-superseded-bg: #3D2E0F; --st-superseded-fg: #F5C977; --st-superseded-edge: #B88123;
+  --st-archived-bg: #2B2F3A; --st-archived-fg: #C3C8D5; --st-archived-edge: #7D8496;
+  --type-bg: #18304F; --type-fg: #A9CBF5; --type-edge: #5B86BE;
+  --danger-fg: #FF9C94;
+  --ok-fg: #8FE0B3; --ok-bg: #163A27; --ok-edge: #3E9A69;
+  --shadow: 0 1px 2px rgba(0, 0, 0, .35), 0 6px 18px rgba(0, 0, 0, .28);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs-md)/1.5 var(--sans); }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* app bar */
+.appbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px;
+  padding: 10px 20px; background: var(--surface); box-shadow: var(--shadow); }
+.brand { display: flex; align-items: baseline; gap: 10px; flex: none; white-space: nowrap; }
+.brand b { font-size: var(--fs-lg); }
+.brand span { color: var(--muted); font-size: var(--fs-sm); }
+.tabs { display: flex; gap: 4px; padding: 3px; background: var(--panel); border-radius: 8px; min-width: 0; overflow-x: auto; }
+.tab { border: 0; background: transparent; padding: 6px 14px; border-radius: var(--r-ctl); cursor: pointer; color: var(--muted);
+  font-weight: 600; white-space: nowrap; }
+.tab:hover { color: var(--text); background: var(--raised); }
+.tab[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
+.spacer { flex: 1; }
+.readonly { color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
+.iconbtn { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--edge);
+  border-radius: var(--r-ctl); background: var(--raised); cursor: pointer; }
+.iconbtn:hover { border-color: var(--accent-text); background: var(--accent-soft); }
+.iconbtn svg { width: 18px; height: 18px; }
+
+/* layout */
+main { padding: 16px 20px 24px; }
+.split { display: grid; grid-template-columns: minmax(340px, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.card { background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.listcard { position: sticky; top: 72px; display: flex; flex-direction: column; max-height: calc(100vh - 92px); }
+.filters { padding: 14px; display: grid; gap: 10px; border-bottom: 1px solid var(--divider); }
+.search { width: 100%; padding: 8px 10px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--raised); }
+.search::placeholder { color: var(--muted); }
+.frow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.flabel { width: 100%; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.seg { border: 1px solid var(--divider); background: var(--panel); border-radius: var(--r-ctl); padding: 4px 10px;
+  cursor: pointer; font-size: var(--fs-sm); display: inline-flex; gap: 6px; align-items: center; }
+.seg:hover { border-color: var(--edge); }
+.seg[aria-pressed="true"] { background: var(--raised); border-color: var(--accent-text); color: var(--accent-text); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.seg .n { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; }
+.seg[aria-pressed="true"] .n { color: var(--accent-text); }
+.select { padding: 6px 8px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--raised); min-width: 0; max-width: 100%; }
+.listmeta { padding: 8px 14px; font-size: var(--fs-sm); color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+.linkbtn { border: 0; background: none; color: var(--accent-text); cursor: pointer; padding: 0; font-size: var(--fs-sm); font-weight: 600; }
+.linkbtn:hover { text-decoration: underline; }
+.list { overflow-y: auto; padding: 0 8px 8px; }
+.item { display: block; width: 100%; text-align: left; border: 1px solid transparent; background: transparent; border-radius: 8px;
+  padding: 10px; cursor: pointer; }
+.item:hover { border-color: var(--divider); background: var(--panel); }
+.item[aria-current="true"] { border-color: var(--accent-text); background: var(--accent-soft); }
+.item .t { font-weight: 600; display: block; }
+.item .s { color: var(--muted); font-size: var(--fs-sm); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 2px; }
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.badge { font-size: var(--fs-xs); font-weight: 600; padding: 1px 7px; border-radius: var(--r-badge); border: 1px solid; white-space: nowrap; }
+.b-active { background: var(--st-active-bg); color: var(--st-active-fg); border-color: var(--st-active-edge); }
+.b-superseded { background: var(--st-superseded-bg); color: var(--st-superseded-fg); border-color: var(--st-superseded-edge); }
+.b-archived { background: var(--st-archived-bg); color: var(--st-archived-fg); border-color: var(--st-archived-edge); }
+.b-type { background: var(--type-bg); color: var(--type-fg); border-color: var(--type-edge); }
+.b-plain { background: var(--panel); color: var(--text); border-color: var(--divider); }
+.date { font-size: var(--fs-xs); color: var(--muted); }
+
+/* detail */
+.detail { padding: 20px 24px 24px; min-height: 320px; }
+.dhead { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.dhead h1 { font-size: var(--fs-xl); line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+.summary { font-size: var(--fs-md); margin: 10px 0 0; color: var(--text); }
+.btn { border: 1px solid var(--edge); background: var(--raised); border-radius: var(--r-ctl); padding: 6px 12px; cursor: pointer;
+  display: inline-flex; gap: 6px; align-items: center; font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; }
+.btn:hover { border-color: var(--accent-text); background: var(--accent-soft); }
+.btn:active { filter: brightness(.95); }
+.btn svg { width: 15px; height: 15px; }
+.btn.copied { color: var(--ok-fg); background: var(--ok-bg); border-color: var(--ok-edge); }
+.btn.failed { color: var(--danger-fg); border-color: var(--danger-fg); }
+.back { display: none; margin-bottom: 12px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 18px; }
+.section { background: var(--panel); border-radius: 8px; padding: 12px 14px; min-width: 0; }
+.section h2 { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+.meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
+.meta dt { color: var(--muted); }
+.meta dd { margin: 0; overflow-wrap: anywhere; }
+.links { display: grid; gap: 8px; }
+.lrow { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; align-items: start; }
+.lrow .rel { color: var(--muted); font-size: var(--fs-sm); line-height: 21px; }
+.lval .badge { margin-left: 6px; vertical-align: 1px; }
+.warn .lval { display: inline; }
+.mlink { border: 0; background: none; padding: 0; cursor: pointer; color: var(--accent-text); font-weight: 600; text-align: left; overflow-wrap: anywhere; }
+.mlink:hover { text-decoration: underline; }
+.missing { color: var(--danger-fg); font-size: var(--fs-sm); }
+code, .code { font-family: var(--mono); font-size: 13px; }
+.chip { background: var(--code-bg); border: 1px solid var(--divider); border-radius: var(--r-badge); padding: 1px 6px; overflow-wrap: anywhere; }
+.body { margin-top: 18px; }
+.body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--code-bg); border: 1px solid var(--divider);
+  border-radius: 8px; padding: 14px 16px; font: 13.5px/1.6 var(--mono); }
+.body pre .mlink { font: inherit; }
+.empty { text-align: center; color: var(--muted); padding: 48px 16px; }
+.empty b { display: block; color: var(--text); font-size: var(--fs-lg); margin-bottom: 6px; }
+.error { color: var(--danger-fg); }
+.warn { margin-top: 12px; padding: 8px 12px; border-radius: 8px; background: var(--st-superseded-bg); color: var(--st-superseded-fg);
+  border: 1px solid var(--st-superseded-edge); font-size: var(--fs-sm); }
+
+/* usage */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
+.stat { padding: 16px 18px; }
+.stat .k { color: var(--muted); font-size: var(--fs-sm); }
+.stat .v { font-size: var(--fs-xl); font-weight: 650; margin-top: 2px; }
+.stat .h { color: var(--muted); font-size: var(--fs-sm); margin-top: 2px; }
+.tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; margin-top: 16px; }
+.tcard { padding: 16px 18px; overflow-x: auto; }
+.tcard h2 { font-size: var(--fs-lg); margin: 0 0 10px; }
+table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+th { text-align: left; color: var(--muted); font-weight: 600; font-size: var(--fs-sm); padding: 6px 8px; border-bottom: 1px solid var(--divider); }
+td { padding: 7px 8px; border-bottom: 1px solid var(--divider); }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+tr:last-child td { border-bottom: 0; }
+.hint { color: var(--muted); font-size: var(--fs-sm); margin: 12px 2px 0; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+@media (max-width: 899px) {
+  .split { grid-template-columns: 1fr; }
+  .listcard { position: static; max-height: none; }
+  .list { max-height: none; }
+  body.has-detail .listcard { display: none; }
+  body:not(.has-detail) .detailcard { display: none; }
+  .back { display: inline-flex; }
+}
+@media (max-width: 620px) {
+  .brand span, .readonly { display: none; }
+  .appbar { padding: 8px 12px; gap: 10px; }
+  main { padding: 12px; }
+  .detail { padding: 16px; }
+}
+</style>
+</head>
+<body>
+<header class="appbar">
+  <div class="brand"><b>Second Brain</b><span id="brandCount"></span></div>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" id="tabMem" aria-selected="true" data-view="memories">Memories</button>
+    <button class="tab" role="tab" id="tabUse" aria-selected="false" data-view="usage">Usage</button>
+  </nav>
+  <div class="spacer"></div>
+  <span class="readonly" title="This dashboard only reads the vault; edit memories through the MCP tools or the Markdown files.">Read-only</span>
+  <button class="iconbtn" id="theme" type="button" aria-label="Toggle light/dark theme (T)" title="Toggle light/dark theme (T)"></button>
+</header>
+
+<main>
+  <section id="viewMemories" class="split">
+    <div class="card listcard">
+      <div class="filters">
+        <input id="q" class="search" type="search" placeholder="Search title, summary, tags, id…" aria-label="Search memories (/)">
+        <div class="frow" id="fStatus"><span class="flabel">Status</span></div>
+        <div class="frow" id="fType"><span class="flabel">Type</span></div>
+        <div class="frow"><span class="flabel">Project</span><select id="fProject" class="select" aria-label="Project"></select></div>
+      </div>
+      <div class="listmeta"><span id="count" aria-live="polite"></span><button class="linkbtn" id="clear" type="button" hidden>Clear filters</button></div>
+      <div class="list" id="list" role="list"></div>
+    </div>
+    <div class="card detailcard"><div class="detail" id="detail"></div></div>
+  </section>
+
+  <section id="viewUsage" hidden></section>
+</main>
+<div class="sr" aria-live="polite" id="live"></div>
+
+<script>
+(() => {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const ID_RE = /\b[a-z]+_[0-9a-f]{6}\b/g;
+  const STATUSES = ["active", "superseded", "archived"];
+  const state = { all: [], byId: new Map(), status: "active", type: "", project: "", q: "", selected: null, view: "memories" };
+
+  // ---------------------------------------------------------------- helpers
+  const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : (many || one + "s")}`;
+  function el(tag, attrs = {}, ...kids) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? "" : v);
+    }
+    for (const kid of kids.flat()) if (kid !== null && kid !== undefined) node.append(kid);
+    return node;
+  }
+  const badge = (text, cls) => el("span", { class: `badge ${cls}`, text });
+  const statusBadge = (s) => badge(s, STATUSES.includes(s) ? `b-${s}` : "b-plain");
+  const fmtDate = (iso) => (iso || "").replace("T", " ").replace("Z", " UTC");
+  const shortDate = (iso) => (iso || "").slice(0, 10);
+  async function api(path) {
+    const res = await fetch(path, { headers: { Accept: "application/json" } });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+  const svg = (paths) => {
+    const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("fill", "none"); s.setAttribute("stroke", "currentColor");
+    s.setAttribute("stroke-width", "2"); s.setAttribute("stroke-linecap", "round"); s.setAttribute("stroke-linejoin", "round");
+    s.setAttribute("aria-hidden", "true");
+    for (const d of paths) { const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); s.append(p); }
+    return s;
+  };
+  const ICONS = {
+    sun: ["M12 4V2", "M12 22v-2", "M4.93 4.93 3.51 3.51", "M20.49 20.49l-1.42-1.42", "M4 12H2", "M22 12h-2",
+          "M4.93 19.07l-1.42 1.42", "M20.49 3.51l-1.42 1.42", "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"],
+    moon: ["M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"],
+    copy: ["M9 9h11v11H9z", "M5 15H4V4h11v1"],
+    check: ["M20 6 9 17l-5-5"],
+    back: ["M15 18l-6-6 6-6"],
+  };
+
+  // ---------------------------------------------------------------- theme
+  function storedTheme() { try { return localStorage.getItem("sb-theme"); } catch { return null; } }
+  function applyTheme(t) {
+    document.documentElement.dataset.theme = t;
+    const btn = $("theme"); btn.replaceChildren(svg(t === "dark" ? ICONS.sun : ICONS.moon));
+  }
+  const systemDark = matchMedia("(prefers-color-scheme: dark)");
+  applyTheme(storedTheme() || (systemDark.matches ? "dark" : "light"));
+  systemDark.addEventListener("change", (e) => { if (!storedTheme()) applyTheme(e.matches ? "dark" : "light"); });
+  function toggleTheme() {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem("sb-theme", next); } catch {}
+    applyTheme(next);
+  }
+  $("theme").addEventListener("click", toggleTheme);
+
+  // ---------------------------------------------------------------- copy (one behaviour for every copy button)
+  function copyButton(getText, label = "Copy") {
+    const icon = el("span", {}, svg(ICONS.copy)); const text = el("span", { text: label });
+    const btn = el("button", { class: "btn", type: "button", title: `${label} to clipboard` }, icon, text);
+    let timer = null;
+    btn.addEventListener("click", async () => {
+      clearTimeout(timer);
+      try {
+        await navigator.clipboard.writeText(getText());
+        btn.classList.remove("failed"); btn.classList.add("copied");
+        icon.replaceChildren(svg(ICONS.check)); text.textContent = "Copied"; $("live").textContent = "Copied";
+      } catch {
+        btn.classList.remove("copied"); btn.classList.add("failed"); text.textContent = "Copy failed";
+      }
+      timer = setTimeout(() => {
+        btn.classList.remove("copied", "failed"); icon.replaceChildren(svg(ICONS.copy)); text.textContent = label;
+      }, 1700);
+    });
+    return btn;
+  }
+
+  // ---------------------------------------------------------------- filters + list
+  function counts(key, pool) {
+    const c = new Map();
+    for (const m of pool) c.set(m[key], (c.get(m[key]) || 0) + 1);
+    return c;
+  }
+  function matches(m, skip) {
+    if (skip !== "status" && state.status && m.status !== state.status) return false;
+    if (skip !== "type" && state.type && m.type !== state.type) return false;
+    if (skip !== "project" && state.project && m.project !== state.project) return false;
+    if (state.q) {
+      const hay = `${m.id} ${m.title} ${m.summary} ${m.tags.join(" ")}`.toLowerCase();
+      if (!state.q.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w))) return false;
+    }
+    return true;
+  }
+  function segRow(rowId, key, values, all) {
+    const row = $(rowId);
+    const pool = state.all.filter((m) => matches(m, key));
+    const c = counts(key, pool);
+    const chips = [["", "All", pool.length], ...values.map((v) => [v, v, c.get(v) || 0])];
+    row.replaceChildren(row.firstElementChild, ...chips.map(([v, label, n]) => el("button", {
+      class: "seg", type: "button", "aria-pressed": String(state[key] === v),
+      onclick: () => { state[key] = state[key] === v && v !== "" ? "" : v; render(); },
+    }, el("span", { text: label }), el("span", { class: "n", text: String(n) }))));
+  }
+  function renderFilters() {
+    segRow("fStatus", "status", STATUSES);
+    const types = [...new Set(state.all.map((m) => m.type))].sort();
+    segRow("fType", "type", types);
+    const pool = state.all.filter((m) => matches(m, "project"));
+    const c = counts("project", pool);
+    const projects = [...new Set(state.all.map((m) => m.project))].sort((a, b) => a.localeCompare(b));
+    const sel = $("fProject");
+    sel.replaceChildren(el("option", { value: "", text: `All projects (${pool.length})` }),
+      ...projects.map((p) => el("option", { value: p, text: `${p} (${c.get(p) || 0})`, selected: state.project === p })));
+    sel.value = state.project;
+  }
+  function renderList() {
+    const items = state.all.filter((m) => matches(m));
+    const filtered = state.status !== "" || state.type || state.project || state.q;
+    $("count").textContent = plural(items.length, "memory", "memories") + (filtered ? " match" : "");
+    $("clear").hidden = !(state.type || state.project || state.q || state.status !== "active");
+    const list = $("list");
+    if (!state.all.length) {
+      list.replaceChildren(el("div", { class: "empty" }, el("b", { text: "No memories yet" }),
+        "Agents create them with write_memory; they appear here as soon as the Markdown file exists."));
+      return;
+    }
+    if (!items.length) {
+      list.replaceChildren(el("div", { class: "empty" }, el("b", { text: "No memories match these filters" }),
+        el("button", { class: "btn", type: "button", text: "Clear filters", onclick: clearFilters })));
+      return;
+    }
+    list.replaceChildren(...items.map((m) => el("button", {
+      class: "item", type: "button", role: "listitem", "aria-current": String(state.selected === m.id),
+      onclick: () => go(`#/memory/${m.id}`),
+    }, el("span", { class: "t", text: m.title }), el("span", { class: "s", text: m.summary }),
+       el("span", { class: "badges" }, statusBadge(m.status), badge(m.type, "b-type"), badge(m.project, "b-plain"),
+          el("span", { class: "date", text: shortDate(m.updated) })))));
+  }
+  function clearFilters() { Object.assign(state, { status: "active", type: "", project: "", q: "" }); $("q").value = ""; render(); }
+  $("clear").addEventListener("click", clearFilters);
+  $("q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderFilters(); renderList(); });
+  $("fProject").addEventListener("change", (e) => { state.project = e.target.value; render(); });
+
+  // ---------------------------------------------------------------- detail
+  function memLink(ref) {
+    if (ref.missing) return el("span", { class: "missing", text: `${ref.id} (not found)` });
+    return el("span", { class: "lval" },
+      el("button", { class: "mlink", type: "button", text: ref.title, title: ref.id, onclick: () => go(`#/memory/${ref.id}`) }),
+      ref.status !== "active" ? statusBadge(ref.status) : null);
+  }
+  function linkify(text) {
+    const out = []; let last = 0;
+    for (const m of text.matchAll(ID_RE)) {
+      if (!state.byId.has(m[0])) continue;
+      out.push(text.slice(last, m.index));
+      out.push(el("button", { class: "mlink", type: "button", text: m[0], onclick: () => go(`#/memory/${m[0]}`) }));
+      last = m.index + m[0].length;
+    }
+    out.push(text.slice(last));
+    return out;
+  }
+  function placeholder(title, text) {
+    $("detail").replaceChildren(el("div", { class: "empty" }, el("b", { text: title }), text));
+  }
+  async function renderDetail() {
+    document.body.classList.toggle("has-detail", !!state.selected);
+    if (!state.selected) {
+      placeholder("Select a memory", "Pick one from the list to read its Markdown, code pointers and links.");
+      return;
+    }
+    let m;
+    try { m = await api(`/api/memory?id=${encodeURIComponent(state.selected)}`); }
+    catch (e) { placeholder("Could not load this memory", `${e.message}.`); return; }
+    if (m.id !== state.selected) return;  // a newer selection won
+    const rel = [];
+    if (m.supersedes) rel.push(el("div", { class: "lrow" }, el("span", { class: "rel", text: "Supersedes" }), memLink(m.supersedes)));
+    if (m.superseded_by) rel.push(el("div", { class: "lrow" }, el("span", { class: "rel", text: "Superseded by" }), memLink(m.superseded_by)));
+    for (const r of m.relates_to) rel.push(el("div", { class: "lrow" }, el("span", { class: "rel", text: "Relates to" }), memLink(r)));
+    for (const r of m.linked_from) rel.push(el("div", { class: "lrow" }, el("span", { class: "rel", text: "Linked from" }), memLink(r)));
+    const extras = Object.entries(m.extra || {});
+    const warn = m.status === "superseded"
+      ? el("div", { class: "warn" }, "Outdated: this memory was superseded", m.superseded_by ? " by " : ".",
+          m.superseded_by ? memLink(m.superseded_by) : null)
+      : m.status === "archived" ? el("div", { class: "warn", text: "Archived: no longer maintained (the reason is at the end of the body)." }) : null;
+    $("detail").replaceChildren(...[
+      el("button", { class: "btn back", type: "button", onclick: () => go("#/") }, svg(ICONS.back), "All memories"),
+      el("div", { class: "dhead" },
+        el("div", {}, el("h1", { text: m.title }),
+          el("div", { class: "badges" }, statusBadge(m.status), badge(m.type, "b-type"), badge(m.project, "b-plain"),
+            ...m.tags.map((t) => badge(`#${t}`, "b-plain")))),
+        copyButton(() => m.id, "Copy id")),
+      m.summary ? el("p", { class: "summary", text: m.summary }) : null,
+      warn,
+      el("div", { class: "grid2" },
+        el("div", { class: "section" }, el("h2", { text: "Details" }),
+          el("dl", { class: "meta" },
+            el("dt", { text: "Id" }), el("dd", {}, el("code", { text: m.id })),
+            el("dt", { text: "Created" }), el("dd", { text: fmtDate(m.created) }),
+            el("dt", { text: "Updated" }), el("dd", { text: fmtDate(m.updated) }),
+            el("dt", { text: "File" }), el("dd", {}, el("code", { text: m.file })),
+            ...extras.flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { text: typeof v === "string" ? v : JSON.stringify(v) })]))),
+        el("div", { class: "section" }, el("h2", { text: "Links" }),
+          rel.length ? el("div", { class: "links" }, rel) : el("span", { class: "date", text: "No links." })),
+        el("div", { class: "section" }, el("h2", { text: "Code pointers" }),
+          m.source_ref.length
+            ? el("div", { class: "badges" }, m.source_ref.map((s) => el("code", { class: "chip", text: s })))
+            : el("span", { class: "date", text: "No source_ref." }))),
+      el("div", { class: "body" }, el("pre", {}, linkify(m.body || "(empty body)")))].filter(Boolean));
+  }
+
+  // ---------------------------------------------------------------- usage
+  async function renderUsage() {
+    const box = $("viewUsage");
+    let s;
+    try { s = await api("/api/stats"); }
+    catch (e) { box.replaceChildren(el("div", { class: "card empty" }, el("b", { text: "Could not load usage" }), `${e.message}.`)); return; }
+    const u = s.usage;
+    const tools = Object.entries(u.tools || {});
+    const errors = tools.reduce((a, [, t]) => a + t.errors, 0);
+    const avg = u.calls ? tools.reduce((a, [, t]) => a + t.avg_ms * t.calls, 0) / u.calls : 0;
+    const stat = (k, v, h) => el("div", { class: "card stat" }, el("div", { class: "k", text: k }), el("div", { class: "v", text: v }),
+      h ? el("div", { class: "h", text: h }) : null);
+    const dist = (title, obj) => el("div", { class: "card tcard" }, el("h2", { text: title }),
+      el("table", {}, el("tbody", {}, Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([k, v]) =>
+        el("tr", {}, el("td", { text: k }), el("td", { class: "num", text: v.toLocaleString() }))))));
+    box.replaceChildren(
+      el("div", { class: "stats" },
+        stat("Tool calls", u.calls.toLocaleString(), plural(errors, "error")),
+        stat("Estimated tokens", u.est_tokens.toLocaleString(), u.calls ? `≈${Math.round(u.est_tokens / u.calls).toLocaleString()} per call` : null),
+        stat("Average latency", `${Math.round(avg).toLocaleString()} ms`, "per tool call"),
+        stat("Memories", s.memories.toLocaleString(),
+          STATUSES.map((st) => `${s.by_status[st] || 0} ${st}`).join(" · ") + (s.unparseable ? ` · ${s.unparseable} unparseable` : ""))),
+      el("div", { class: "tables" },
+        el("div", { class: "card tcard" }, el("h2", { text: "Per tool" }),
+          tools.length ? el("table", {},
+            el("thead", {}, el("tr", {}, el("th", { text: "Tool" }), el("th", { class: "num", text: "Calls" }),
+              el("th", { class: "num", text: "Errors" }), el("th", { class: "num", text: "Avg ms" }), el("th", { class: "num", text: "Est. tokens" }))),
+            el("tbody", {}, tools.map(([name, t]) => el("tr", {}, el("td", {}, el("code", { text: name })),
+              el("td", { class: "num", text: t.calls.toLocaleString() }), el("td", { class: "num", text: t.errors.toLocaleString() }),
+              el("td", { class: "num", text: Math.round(t.avg_ms).toLocaleString() }), el("td", { class: "num", text: t.est_tokens.toLocaleString() })))))
+            : el("p", { class: "date", text: "No tool calls logged yet." })),
+        dist("By project", s.by_project), dist("By type", s.by_type)),
+      el("p", { class: "hint", text: `Source: ${u.file} · tokens are estimated as (input + output characters) / 4.` }));
+  }
+
+  // ---------------------------------------------------------------- routing
+  function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
+  function setView(view) {
+    state.view = view;
+    $("viewMemories").hidden = view !== "memories"; $("viewUsage").hidden = view !== "usage";
+    $("tabMem").setAttribute("aria-selected", String(view === "memories"));
+    $("tabUse").setAttribute("aria-selected", String(view === "usage"));
+  }
+  function route() {
+    const h = location.hash;
+    if (h === "#/usage") { setView("usage"); renderUsage(); return; }
+    setView("memories");
+    const m = h.match(/^#\/memory\/([a-z]+_[0-9a-f]{6})$/);
+    state.selected = m ? m[1] : null;
+    const sel = state.selected && state.byId.get(state.selected);
+    if (sel && !matches(sel)) { state.status = ""; }  // a link to a superseded/archived memory must stay visible
+    render();
+    renderDetail();
+  }
+  document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => go(t.dataset.view === "usage" ? "#/usage" : (state.selected ? `#/memory/${state.selected}` : "#/"))));
+  window.addEventListener("hashchange", route);
+  document.addEventListener("keydown", (e) => {
+    if (e.target.matches("input, select, textarea")) { if (e.key === "Escape") e.target.blur(); return; }
+    if (e.key === "/") { e.preventDefault(); go(state.selected ? `#/memory/${state.selected}` : "#/"); $("q").focus(); }
+    else if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTheme();
+    else if (e.key === "Escape" && state.selected) go("#/");
+  });
+
+  function render() { renderFilters(); renderList(); }
+
+  async function load() {
+    try {
+      const data = await api("/api/memories");
+      state.all = data.memories; state.byId = new Map(data.memories.map((m) => [m.id, m]));
+      const n = data.unparseable.length;
+      $("brandCount").textContent = plural(state.all.length, "memory", "memories") + (n ? ` · ${n} unparseable` : "");
+    } catch (e) {
+      $("list").replaceChildren(el("div", { class: "empty" }, el("b", { text: "Could not read the vault" }), `${e.message}.`));
+    }
+    route();
+  }
+  load();
+})();
+</script>
+</body>
+</html>

@@ -129,6 +129,30 @@ def test_rebuild_in_place_while_another_instance_has_the_db_open(settings, embed
         server.close()
 
 
+@pytest.mark.parametrize("how", ["startup_sync", "rebuild"])
+def test_switching_models_reembeds_everything(settings, how):
+    from second_brain.embeddings import HashEmbedder
+
+    old = Brain(settings, embedder=HashEmbedder(dim=384))
+    ids = [old.write_memory(f"Memory {i}", "note", "p", f"Summary number {i}.", "b")["id"] for i in range(3)]
+    old.close()
+
+    new_model = HashEmbedder(dim=256)  # different name + dimension, like switching fastembed models
+    if how == "rebuild":
+        assert rebuild(settings, embedder=new_model)["nodes"] == 3
+    b = Brain(settings, embedder=new_model)
+    try:
+        if how == "startup_sync":
+            assert b.sync()["indexed"] == 3  # what the MCP server's initial sync does
+        c = b.db.conn
+        meta = dict(c.execute("SELECT key, value FROM meta").fetchall())
+        assert meta["embed_model"] == "hash-256" and meta["embed_dim"] == "256"
+        assert c.execute("SELECT count(*) FROM nodes_vec").fetchone()[0] == 3
+        assert b.search_index("Summary number 1")[0]["id"] == ids[1]
+    finally:
+        b.close()
+
+
 def test_rebuild_recreates_a_corrupt_index(settings, embedder):
     b = Brain(settings, embedder=embedder)
     b.write_memory("Only", "note", "p", "s", "b")

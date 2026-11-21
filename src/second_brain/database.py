@@ -176,14 +176,19 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-# Function words that would otherwise turn every natural-language query into a keyword hit
-# on every memory ("how do I ..." matches anything containing "do"), defeating the
-# similarity threshold. Only dropped while at least one content word remains.
+# Function words (English + Dutch) that would otherwise turn every natural-language query
+# into a keyword hit on every memory ("how do I ...", "wat is de ..."), defeating the
+# similarity gate. Only dropped while at least one content word remains.
 STOPWORDS = frozenset("""
 a an and are as at be been but by can do does did for from had has have how i if in into is it
 its me my no not of on or our so than that the their them then there these they this to was we
 were what when where which who why will with you your
+aan al alle als bij dan dat de deze die dit door dus een en er geen ha hebben heb heeft hem het
+hier hij hoe hun ik in is je jij jouw kan kunnen maar me men met mijn moet moeten na naar niet
+niets nog nu of om onder ons onze ook op over te tegen toch tot u uit van veel voor waar wanneer
+waarom was wat we welk welke wie wij wil wordt worden zal ze zelf zij zijn zo zou zullen
 """.split())
+_MIN_KEYWORD_COVERAGE = 0.5
 
 _IDENT_EDGE = "\"'`()[]{}<>,;:!?"
 
@@ -192,11 +197,16 @@ def _quote(term: str) -> str:
     return '"' + term.replace('"', '""') + '"'
 
 
-def build_fts_query(query: str, max_terms: int = 32) -> str | None:
-    """Turn free text into a safe FTS5 OR-query of quoted terms (BM25 does the ranking)."""
+def fts_terms(query: str, max_terms: int = 32) -> list[str]:
+    """Distinct words of a query, without stopwords while content words remain."""
     terms = list(dict.fromkeys(t for t in re.findall(r"\w+", query, flags=re.UNICODE)))
     content = [t for t in terms if t.lower() not in STOPWORDS]
-    terms = (content or terms)[:max_terms]
+    return (content or terms)[:max_terms]
+
+
+def build_fts_query(query: str, max_terms: int = 32) -> str | None:
+    """Turn free text into a safe FTS5 OR-query of quoted terms (BM25 does the ranking)."""
+    terms = fts_terms(query, max_terms)
     if not terms:
         return None
     return " OR ".join(_quote(t) for t in terms)
@@ -622,6 +632,25 @@ class Database:
             hits = [(i, s) for i, s in hits if s - base.get(i, default) >= self.min_margin]
         return hits
 
+    def _keyword_gate(self, fts_ids: list[str], terms: list[str], vouched: set[str]) -> list[str]:
+        """A keyword-only hit on a long query must contain at least half of its content words:
+        "embedding model threshold calibration" must not return every memory that merely says
+        "model". Hits that the vector gate or the identifier match vouch for are always kept."""
+        if len(terms) < 3 or not fts_ids:
+            return fts_ids
+        need = -(-len(terms) * _MIN_KEYWORD_COVERAGE // 1)  # ceil
+        q = ",".join("?" * len(fts_ids))
+        hits = dict.fromkeys(fts_ids, 0)
+        for term in terms:
+            try:
+                for r in self.conn.execute(
+                        f"SELECT id FROM nodes_fts WHERE nodes_fts MATCH ? AND id IN ({q})",
+                        [_quote(term), *fts_ids]):
+                    hits[r[0]] += 1
+            except sqlite3.OperationalError:
+                continue
+        return [i for i in fts_ids if i in vouched or hits[i] >= need]
+
     def _fts_ids(self, match: str, where: str, params: list) -> list[str]:
         try:
             return [r[0] for r in self.conn.execute(
@@ -648,6 +677,8 @@ class Database:
             fts_ids = self._fts_ids(match, where, params) if match else []
             idents = identifier_tokens(query)
             exact = set(self._fts_ids(" AND ".join(_quote(t) for t in idents), where, params)) if idents else set()
+            # A memory containing any full identifier of the query is a real keyword hit.
+            some_ident = set().union(*(self._fts_ids(_quote(t), where, params) for t in idents)) if idents else set()
 
             allowed = {r[0] for r in self.conn.execute(f"SELECT n.id FROM nodes n WHERE {where}", params)}
             vec_ids: list[str] = []
@@ -657,6 +688,7 @@ class Database:
                 # Deterministic order (ties broken by id) so a rebuild yields identical rankings.
                 hits.sort(key=lambda h: (-round(h[1], 6), h[0]))
                 vec_ids = [i for i, _ in hits[:CANDIDATES]]
+            fts_ids = self._keyword_gate(fts_ids, fts_terms(query), set(vec_ids) | some_ident)
 
             scores: dict[str, float] = {i: 0.0 for i in exact}
             for ranked in (fts_ids, vec_ids):

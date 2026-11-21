@@ -15,17 +15,24 @@ log = logging.getLogger(__name__)
 
 # Relevance gate for vector-only search hits (no keyword match), per model:
 # (absolute cosine floor, margin over the memory's own baseline similarity to content-free
-# anchor queries; see database.BASELINE_ANCHORS). Calibrated on bge-small-en-v1.5 with 27
-# nonsense/off-topic and 18 paraphrased queries (no keyword overlap): neither score alone
-# separates them, together they do (good: raw >= 0.609, margin >= 0.103; bad: raw <= 0.598
-# or margin <= 0.052). Re-checked by tests/test_relevance.py. Models not listed get no
-# gate. SECOND_BRAIN_MIN_SIMILARITY overrides the absolute floor.
+# anchor queries; see database.BASELINE_ANCHORS). Models not listed get no gate;
+# SECOND_BRAIN_MIN_SIMILARITY overrides the absolute floor. Re-checked by tests/test_relevance.py.
+#
+# paraphrase-multilingual-MiniLM-L12-v2 (default): calibrated on 18 EN/NL/mixed memories with
+# 24 paraphrased queries (EN, NL, cross-lingual, mixed; little or no keyword overlap) and 27
+# nonsense/off-topic queries in both languages. Its baselines are low (-0.04..0.24), so the
+# raw floor does most of the work: good >= 0.354 except one cross-lingual query (0.269, which
+# ranked 2nd anyway); bad <= 0.320 except "12345 67890" (0.396) and "kubernetes helm chart
+# rollout" (0.375). The margin is a safety net for generic memories (good margin >= 0.138).
+# bge-small-en-v1.5: English-only calibration (raw 0.609 vs 0.598, margin 0.103 vs 0.052).
 RELEVANCE = {
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": (0.34, 0.10),
     "BAAI/bge-small-en-v1.5": (0.60, 0.075),
 }
 HASH_MIN_SIMILARITY = 0.10
 
 _MODEL_DIMS = {
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": 384,
     "BAAI/bge-small-en-v1.5": 384,
     "sentence-transformers/all-MiniLM-L6-v2": 384,
     "BAAI/bge-base-en-v1.5": 768,

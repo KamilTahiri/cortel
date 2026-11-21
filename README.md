@@ -1,7 +1,8 @@
 # Second Brain — local-first MCP memory for coding agents
 
 A deterministic, token-efficient memory system for AI coding agents (Claude, Codex, Gemini),
-exposed as an MCP server over stdio. Zero LLM calls, zero API keys.
+exposed as an MCP server over stdio. Zero LLM calls, zero API keys. English, Dutch and mixed-language
+memories and queries work out of the box.
 
 - **Source of truth:** atomic Markdown files with YAML frontmatter in `vault/<project>/<id>_<slug>.md`.
 - **Derived index:** `memory.db` (SQLite): `nodes`, `edges`, `nodes_fts` (FTS5/BM25), `nodes_vec`
@@ -15,7 +16,7 @@ exposed as an MCP server over stdio. Zero LLM calls, zero API keys.
 ```powershell
 py -3.13 -m venv .venv
 .venv\Scripts\python -m pip install -e ".[dev]"
-.venv\Scripts\python -m second_brain rebuild     # first run downloads the embedding model (~70 MB) to .models\
+.venv\Scripts\python -m second_brain rebuild     # first run downloads the embedding model (~250 MB) to .models\
 ```
 
 ## CLI
@@ -28,6 +29,8 @@ py -3.13 -m venv .venv
 | `python -m second_brain stats` | MCP tool usage from `usage.jsonl`: calls, errors, average latency and estimated tokens per tool (`--json` for raw output, `--index` to add node/edge counts) |
 | `python -m second_brain search "query"` | run `search_index` from the terminal |
 | `python -m second_brain doctor [--repo PATH] [--project NAME] [--fix] [--json]` | read-only health check, exit code 1 on issues (see below) |
+| `python -m second_brain ui [--port 8765] [--no-browser]` | local read-only web dashboard (see below) |
+| `python -m second_brain hook-stop` | opt-in Claude Code `Stop` hook (see below) |
 
 ## Configuration (environment variables)
 
@@ -36,13 +39,32 @@ py -3.13 -m venv .venv
 | `SECOND_BRAIN_HOME` | project root |
 | `SECOND_BRAIN_VAULT` | `$HOME/vault` |
 | `SECOND_BRAIN_DB` | `$HOME/memory.db` |
-| `SECOND_BRAIN_MODEL` | `BAAI/bge-small-en-v1.5` |
+| `SECOND_BRAIN_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |
 | `SECOND_BRAIN_MODELS` | `$HOME/.models` (model cache; kept out of `%TEMP%` so Windows cleanup doesn't delete it) |
 | `SECOND_BRAIN_EMBEDDER` | `fastembed` (or `hash`: lexical-only offline fallback, no model download) |
 | `SECOND_BRAIN_VECTOR_BACKEND` | auto (`numpy` forces the fallback instead of sqlite-vec) |
-| `SECOND_BRAIN_MIN_SIMILARITY` | per model (`0.60` for bge-small): cosine floor for vector-only search hits |
+| `SECOND_BRAIN_MIN_SIMILARITY` | per model (`0.34` for MiniLM, `0.60` for bge-small): cosine floor for vector-only search hits |
 
-Changing the model or backend is detected on startup and all vectors are recomputed.
+Changing the model or backend is detected on startup (or by `rebuild`) and all vectors are recomputed.
+Restart every running second-brain MCP server after switching models: an old server still embedding with the
+previous model would keep fighting over the vector table.
+
+### Embedding model (multilingual)
+
+The default model handles English, Dutch and mixed queries, including cross-lingual matches (a Dutch question
+finds an English memory). Benchmark on 24 held-out EN/NL/cross-lingual/mixed queries over 15 memories, plus 27
+nonsense/off-topic queries in both languages that must return nothing (CPU, ONNX via fastembed):
+
+| Model | top-1 | top-3 | NL / cross / mixed top-1 | best relevance gate | query ms |
+|---|---|---|---|---|---|
+| **paraphrase-multilingual-MiniLM-L12-v2** (default) | **20/24** | **23/24** | 5/6 · 5/6 · 4/5 | **48/51** | ~85 |
+| multilingual-e5-small (`query:`/`passage:` prefixes) | 16/24 | 22/24 | 5/6 · 2/6 · 5/5 | 47/51 | ~100 |
+| potion-multilingual-128M (static) | 19/24 | 21/24 | 5/6 · 4/6 · 5/5 | 45/51 | <1 |
+| bge-small-en-v1.5 (previous default) | 15/24 | 19/24 | 2/6 · 2/6 · 4/5 | 41/51 | ~6 |
+
+e5-small squeezes every similarity into 0.80–0.84, so no threshold separates good from nonsense reliably;
+MiniLM spreads them (good ≥ 0.27, nonsense ≤ 0.40) and wins on accuracy. ~85 ms per query is irrelevant next
+to an agent's round trip; the model loads lazily, so server startup stays fast.
 
 ## MCP tools
 
@@ -60,14 +82,19 @@ MCP responses never include absolute file paths (the Brain API and CLI still do)
 
 ### Search ranking
 
-- **Hybrid:** FTS5/BM25 (stopwords dropped while content words remain) and cosine similarity, fused with RRF (k=60).
+- **Hybrid:** FTS5/BM25 (English and Dutch stopwords dropped while content words remain) and cosine similarity,
+  fused with RRF (k=60).
+- **Keyword coverage:** for queries with 3+ content words, a keyword-only hit must match at least half of them
+  (unless the vector side also found it or it contains a full identifier), so one generic word such as "model"
+  no longer drags in unrelated memories.
 - **Identifiers first:** memories that contain *every* identifier-like token of the query (anything with `_`, a digit,
   `.` or `/`: error codes, file paths, versions, SHAs) are ranked above all others, so `importer crash ERR_ASSET_0x7F`
   puts the memory containing that code at #1 even when semantic neighbours score higher.
 - **Relevance gate:** a vector-only hit (no keyword match) must reach the model's absolute cosine floor *and* beat
-  its own baseline (mean similarity to content-free anchor queries) by a margin. bge-small scores ~0.5–0.6 against
-  any text, so neither check alone separates nonsense from paraphrases; calibrated on the real model
-  (`0.60` / `0.075`, see `embeddings.RELEVANCE`) and re-checked by `tests/test_relevance.py`.
+  its own baseline (mean similarity to content-free anchor queries) by a margin. Calibrated per model on EN/NL/mixed
+  paraphrases and nonsense (`0.34` / `0.10` for MiniLM, see `embeddings.RELEVANCE`) and re-checked on a held-out
+  set by `tests/test_relevance.py`. Known miss: a few very loose paraphrases ("what happens when a file transfer
+  fails" for an upload-retry memory) score below the floor; keywords still find them.
 - **Links:** `relates_to` drops ids that no longer exist and points links to superseded memories at their active
   successor (raw links with `include_history=true`). The Markdown itself is never rewritten for this.
 
@@ -105,6 +132,37 @@ count mismatches. `--repo PATH` also checks the `source_ref` paths (`file`, `fil
 the active memories of the project named like the repo folder (or `--project`).
 `--fix` applies only strictly safe repairs: lower-casing `status`/`type` in place (every other byte kept) and an
 incremental index sync. Everything else is left for a human.
+
+## Web UI
+
+`python -m second_brain ui` serves a read-only dashboard on `http://127.0.0.1:8765/` (a free port if that one is
+taken) and opens it in the browser. Standard library only, decoupled from the MCP server: it reads the Markdown
+vault and `usage.jsonl` directly, loads no model and never writes. Filter by status, type and project, search,
+read the full Markdown, `source_ref` and clickable `relates_to` / supersedes / superseded-by / linked-from links,
+and see per-tool usage stats. Light and dark themes (`T`), `/` focuses search. It answers GET only, rejects
+requests for any other host name (DNS-rebinding guard) and sends a strict Content-Security-Policy.
+
+The vault also opens as an Obsidian vault as-is (frontmatter shows as properties, unknown keys survive rewrites).
+Links stay id-based rather than `[[wikilinks]]`, so Obsidian's graph won't draw them; use the UI for link browsing.
+
+## Capture hook (opt-in)
+
+Agents tend to forget to save at the end of long sessions. `hook-stop` is a Claude Code `Stop` hook that, **at most
+once per session**, asks Claude to save a lasting *why* (or to end silently if nothing qualifies). It stays silent
+unless the session made 25+ tool calls including file edits and saved nothing to second-brain yet, never fires
+inside its own continuation, loads no model and scans the transcript in tens of milliseconds. Enable it in
+`~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "timeout": 10,
+      "command": "\"C:/path/to/Second Brain/.venv/Scripts/python.exe\" -m second_brain hook-stop" }] }]
+  }
+}
+```
+
+`PreCompact` was considered and rejected: it cannot reach the model before compaction, so it cannot trigger a save.
 
 ## Tests
 

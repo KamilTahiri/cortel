@@ -4,7 +4,7 @@ Environment variables:
     SECOND_BRAIN_HOME     Base directory (default: the project root).
     SECOND_BRAIN_VAULT    Markdown vault directory (default: $HOME/vault).
     SECOND_BRAIN_DB       SQLite index path (default: $HOME/memory.db).
-    SECOND_BRAIN_MODEL    fastembed model name (default: BAAI/bge-small-en-v1.5).
+    SECOND_BRAIN_MODEL    fastembed model name (default: paraphrase-multilingual-MiniLM-L12-v2).
     SECOND_BRAIN_MODELS   Model cache directory (default: $HOME/.models).
     SECOND_BRAIN_EMBEDDER "fastembed" (default) or "hash" (offline fallback).
     SECOND_BRAIN_MIN_SIMILARITY  Cosine floor for vector-only hits (default: per model).
@@ -17,7 +17,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
+# Multilingual (~50 languages: Dutch, English and mixed NL/EN), 384-dim, 0.22 GB quantized ONNX.
+# Chosen over bge-small-en-v1.5 (English only), multilingual-e5-small and potion-multilingual
+# by an EN/NL/mixed benchmark; see README "Embedding model".
+DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
 
 @dataclass(frozen=True)
