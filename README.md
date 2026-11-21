@@ -46,11 +46,19 @@ Changing the model or backend is detected on startup and all vectors are recompu
 
 | Tool | Returns |
 |---|---|
-| `search_index(query, project?, include_history=false, limit=8)` | `[{id,title,type,project,status,summary,relates_to,supersedes,updated_at}]` (+ `superseded_by` when `include_history=true`; unset links are `null`) — hybrid BM25 + cosine fused with RRF (k=60) |
+| `search_index(query, project?, include_history=false, limit=8)` | `[{id,title,type,project,status,summary,relates_to,supersedes,updated_at}]` (+ `superseded_by` when `include_history=true`; unset links are `null`) — hybrid BM25 + cosine fused with RRF (k=60). `project` is case-insensitive; an unknown project returns `{"results":[],"hint":"No project named 'x' found. Did you mean 'X'? Available projects: ..."}` instead of a bare `[]` |
 | `traverse_graph(memory_id, depth=1, include_history=false)` | `[{id,title,relation_type,direction,status,summary,via?}]` — incoming + outgoing, depth ≤ 2 |
 | `read_memory(ids)` | full frontmatter + body; superseded memories carry a `warning` naming `superseded_by` |
-| `write_memory(title, type, project, summary, body, tags?, relates_to?)` | `{id, filepath, status:"created", warnings?}` |
-| `supersede_memory(old_id, title, summary, body, tags?, relates_to?)` | `{old_id, new_id, filepath, status:"superseded"}` |
+| `write_memory(title, type, project, summary, body, tags?, relates_to?, source_ref?)` | `{id, filepath, status:"created", project?, warnings?}` — `project` reuses an existing spelling case-insensitively (echoed back when it differs from the input) |
+| `supersede_memory(old_id, title, summary, body, tags?, relates_to?, source_ref?)` | `{old_id, new_id, filepath, status:"superseded"}` — for changed decisions; the old version stays in history |
+| `update_memory(memory_id, title?, summary?, body?, old_text?, new_text?, tags?, relates_to?, source_ref?)` | `{id, filepath, status:"updated"\|"unchanged", changed?, warnings?}` — in-place fix (typo, metadata, code pointer): same id/file/history, `updated` bumped. `old_text`→`new_text` patches the body (must match exactly once); lists replace (`[]` clears). Warns when >50% of the body is rewritten |
+
+`source_ref` is an optional list of code pointers (file paths, `file:line`, commit SHAs) stored in the
+frontmatter and indexed for keyword search, so `search_index("src/foo.py")` finds the memories that cite a file.
+
+**What to save:** lasting *why* decisions, rejected alternatives, non-obvious root causes, and cross-session
+environment/tooling gotchas the repo doesn't already explain. Not routine implementation summaries that
+code, comments, README/AGENTS.md or git history already record. The same rule is in the server instructions.
 
 Every tool call appends one line to `usage.jsonl` next to `memory.db`: `timestamp` (UTC), `tool`, `duration_ms`, `input_chars`, `output_chars`, `est_tokens` (`(input+output)//4`), plus `error` when the call failed.
 

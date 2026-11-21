@@ -20,7 +20,7 @@ from typing import Iterator
 import numpy as np
 
 from second_brain.embeddings import Embedder
-from second_brain.models import Memory
+from second_brain.models import Memory, project_key
 from second_brain.parser import ParseError, read_file
 
 log = logging.getLogger(__name__)
@@ -412,7 +412,7 @@ class Database:
         c.execute("DELETE FROM nodes_fts WHERE id = ?", (mem.id,))
         c.execute(
             "INSERT INTO nodes_fts(id, title, summary, tags, body) VALUES (?,?,?,?,?)",
-            (mem.id, mem.title, mem.summary, " ".join(mem.tags), mem.body),
+            (mem.id, mem.title, mem.summary, " ".join(mem.tags), mem.fts_body()),
         )
         if vector is not None:
             self.vec.upsert(mem.id, vector)
@@ -454,19 +454,36 @@ class Database:
 
     # ------------------------------------------------------------------ search
 
-    def _filter_sql(self, project: str | None, include_history: bool, alias: str = "n") -> tuple[str, list]:
+    def project_counts(self) -> dict[str, int]:
+        """Every project name stored in the index (any status) with its node count."""
+        with self.lock:
+            return {r[0]: r[1] for r in self.conn.execute(
+                "SELECT project, count(*) FROM nodes GROUP BY project ORDER BY project")}
+
+    def project_variants(self, project: str) -> list[str]:
+        """Stored project names equal to `project` ignoring case/whitespace, most-used first."""
+        key = project_key(project)
+        counts = self.project_counts()
+        return sorted((p for p in counts if project_key(p) == key), key=lambda p: (-counts[p], p))
+
+    def _filter_sql(self, projects: list[str] | None, include_history: bool,
+                    alias: str = "n") -> tuple[str, list]:
         clauses, params = [], []
         if not include_history:
             clauses.append(f"{alias}.status = 'active'")
-        if project:
-            clauses.append(f"{alias}.project = ?")
-            params.append(project)
+        if projects is not None:
+            clauses.append(f"{alias}.project IN ({','.join('?' * len(projects)) or 'NULL'})")
+            params.extend(projects)
         return (" AND ".join(clauses) or "1=1"), params
 
     def search(self, query: str, project: str | None = None, include_history: bool = False,
                limit: int = 8) -> list[dict]:
+        """`project` matches case-insensitively (all stored spellings of that name)."""
         limit = max(1, min(int(limit), 50))
-        where, params = self._filter_sql(project, include_history)
+        projects = self.project_variants(project) if project else None
+        if projects == []:
+            return []
+        where, params = self._filter_sql(projects, include_history)
         with self.lock:
             fts_ids: list[str] = []
             match = build_fts_query(query)

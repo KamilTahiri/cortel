@@ -46,6 +46,11 @@ def slugify(text: str, max_len: int = 50) -> str:
     return (slug[:max_len].rstrip("-")) or "memory"
 
 
+def project_key(name: str) -> str:
+    """Comparison key for project names: case- and surrounding-whitespace-insensitive."""
+    return " ".join((name or "").split()).casefold()
+
+
 def safe_dirname(name: str) -> str:
     cleaned = _INVALID_DIR_CHARS.sub("_", name).strip().rstrip(".")
     return cleaned or "default"
@@ -76,6 +81,7 @@ class Memory:
     superseded_by: str | None = None
     relates_to: list[str] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
+    source_ref: list[str] = field(default_factory=list)
     summary: str = ""
     body: str = ""
 
@@ -105,6 +111,7 @@ class Memory:
             superseded_by=(str(meta["superseded_by"]).strip() or None) if meta.get("superseded_by") else None,
             relates_to=_dedupe(_str_list(meta.get("relates_to"))),
             tags=_dedupe(_str_list(meta.get("tags"))),
+            source_ref=_dedupe(_str_list(meta.get("source_ref"))),
             summary=str(meta.get("summary") or "").strip(),
             body=body,
         )
@@ -125,6 +132,7 @@ class Memory:
             "superseded_by": self.superseded_by,
             "relates_to": list(self.relates_to),
             "tags": list(self.tags),
+            "source_ref": list(self.source_ref),
             "summary": self.summary,
         }
 
@@ -135,6 +143,11 @@ class Memory:
         if self.superseded_by:
             out.append((self.id, self.superseded_by, "superseded_by"))
         return out
+
+    def fts_body(self) -> str:
+        """Body text for the keyword index; code pointers are appended so a search for a
+        file path or commit SHA finds the memories that cite it."""
+        return self.body + "\n" + " ".join(self.source_ref) if self.source_ref else self.body
 
     def embedding_text(self) -> str:
         return f"{self.title}. {self.summary}. Tags: {', '.join(self.tags)}"

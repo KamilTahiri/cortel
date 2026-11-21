@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import difflib
 import logging
 from pathlib import Path
 
 from second_brain.config import Settings
 from second_brain.database import Database
 from second_brain.embeddings import Embedder, make_embedder
-from second_brain.models import ID_RE, MEMORY_TYPES, Memory, new_id, safe_dirname, slugify, utc_now
+from second_brain.models import (ID_RE, MEMORY_TYPES, Memory, new_id, project_key, safe_dirname,
+                                 slugify, utc_now)
 from second_brain.parser import ParseError, read_file, write_file
 
 log = logging.getLogger(__name__)
@@ -35,8 +37,31 @@ class Brain:
     # ------------------------------------------------------------------ retrieval
 
     def search_index(self, query: str, project: str | None = None, include_history: bool = False,
-                     limit: int = 8) -> list[dict]:
-        return self.db.search(query, project=project or None, include_history=include_history, limit=limit)
+                     limit: int = 8) -> list[dict] | dict:
+        """Ranked summaries. `project` is case-insensitive. If it names no known project the
+        result is `{"results": [], "hint": ...}` instead of a bare (misleading) empty list."""
+        project = (project or "").strip() or None
+        if project and not self.db.project_variants(project):
+            return {"results": [], "hint": self.unknown_project_hint(project)}
+        return self.db.search(query, project=project, include_history=include_history, limit=limit)
+
+    def unknown_project_hint(self, project: str) -> str:
+        known = list(self.db.project_counts())
+        if not known:
+            return f"No project named {project!r} found: the memory store is empty."
+        by_key = {project_key(p): p for p in known}
+        close = difflib.get_close_matches(project_key(project), list(by_key), n=3, cutoff=0.6)
+        hint = f"No project named {project!r} found."
+        if close:
+            hint += " Did you mean " + " or ".join(repr(by_key[c]) for c in close) + "?"
+        return hint + " Available projects: " + ", ".join(known) + "."
+
+    def canonical_project(self, project: str) -> str:
+        """Reuse the existing spelling of a project (`polyforge` -> `Polyforge`) so one
+        project never splits into several names/folders. New projects keep their spelling."""
+        cleaned = " ".join((project or "").split())
+        variants = self.db.project_variants(cleaned) if cleaned else []
+        return variants[0] if variants else cleaned
 
     def traverse_graph(self, memory_id: str, depth: int = 1, include_history: bool = False) -> list[dict]:
         try:
@@ -97,30 +122,35 @@ class Brain:
         return warnings
 
     def write_memory(self, title: str, type: str, project: str, summary: str, body: str,
-                     tags: list[str] | None = None, relates_to: list[str] | None = None) -> dict:
+                     tags: list[str] | None = None, relates_to: list[str] | None = None,
+                     source_ref: list[str] | None = None) -> dict:
         type = (type or "").strip().lower()
         if type not in MEMORY_TYPES:
             raise ValueError(f"invalid type {type!r}; expected one of {list(MEMORY_TYPES)}")
         relates = _clean_list(relates_to)
         now = utc_now()
-        mem = Memory(
-            id=self._unique_id(type), title=title.strip(), type=type, project=(project or "").strip(),
-            status="active", created=now, updated=now, relates_to=relates,
-            tags=_clean_list(tags), summary=(summary or "").strip(), body=body or "",
-        )
-        mem.validate()
-        path = self._path_for(mem)
         with self.db.lock:
+            mem = Memory(
+                id=self._unique_id(type), title=title.strip(), type=type,
+                project=self.canonical_project(project), status="active", created=now, updated=now,
+                relates_to=relates, tags=_clean_list(tags), source_ref=_clean_list(source_ref),
+                summary=(summary or "").strip(), body=body or "",
+            )
+            mem.validate()
+            path = self._path_for(mem)
             write_file(path, mem)
             self.db.index_file(path)
         result = {"id": mem.id, "filepath": str(path), "status": "created"}
+        if mem.project != (project or "").strip():
+            result["project"] = mem.project  # tells the caller which existing spelling was used
         warnings = self._link_warnings(relates)
         if warnings:
             result["warnings"] = warnings
         return result
 
     def supersede_memory(self, old_id: str, title: str, summary: str, body: str,
-                         tags: list[str] | None = None, relates_to: list[str] | None = None) -> dict:
+                         tags: list[str] | None = None, relates_to: list[str] | None = None,
+                         source_ref: list[str] | None = None) -> dict:
         with self.db.lock:
             row = self.db.get_node(old_id)
             if row is None:
@@ -136,7 +166,8 @@ class Brain:
             new = Memory(
                 id=self._unique_id(old.type), title=title.strip(), type=old.type, project=old.project,
                 status="active", created=now, updated=now, supersedes=old_id, relates_to=relates,
-                tags=_clean_list(tags), summary=(summary or "").strip(), body=body or "",
+                tags=_clean_list(tags), source_ref=_clean_list(source_ref),
+                summary=(summary or "").strip(), body=body or "",
             )
             new.validate()
             new_path = self._path_for(new)
@@ -158,3 +189,68 @@ class Brain:
         if warnings:
             result["warnings"] = warnings
         return result
+
+    def update_memory(self, memory_id: str, title: str | None = None, summary: str | None = None,
+                      body: str | None = None, old_text: str | None = None, new_text: str | None = None,
+                      tags: list[str] | None = None, relates_to: list[str] | None = None,
+                      source_ref: list[str] | None = None) -> dict:
+        """Minor in-place correction (typo, metadata, code pointer). Keeps id, type, project,
+        status, `created`, file path and the supersede chain; bumps `updated`. Fields left as
+        None are unchanged; a list argument replaces the whole list ([] clears it).
+        `old_text` -> `new_text` patches the body and must match exactly once. Real decision
+        changes belong in supersede_memory, so a large body rewrite returns a warning."""
+        if body is not None and old_text is not None:
+            raise ValueError("pass either body (full replacement) or old_text/new_text (patch), not both")
+        if (old_text is None) != (new_text is None):
+            raise ValueError("old_text and new_text must be given together")
+        if old_text is not None and not old_text:
+            raise ValueError("old_text must not be empty")
+        with self.db.lock:
+            row = self.db.get_node(memory_id)
+            if row is None:
+                raise ValueError(f"unknown memory id: {memory_id}")
+            path = self.db.abspath(row["filepath"])
+            mem, _ = read_file(path)  # Markdown is the source of truth
+            original_body = mem.body
+            changed: list[str] = []
+
+            def put(name: str, value) -> None:
+                if value is not None and getattr(mem, name) != value:
+                    setattr(mem, name, value)
+                    changed.append(name)
+
+            put("title", title.strip() if title is not None else None)
+            put("summary", summary.strip() if summary is not None else None)
+            if old_text is not None:
+                hits = mem.body.count(old_text)
+                if hits != 1:
+                    raise ValueError(f"old_text must match the body exactly once (found {hits} matches)")
+                put("body", mem.body.replace(old_text, new_text))
+            elif body is not None and body.strip("\r\n") != mem.body.strip("\r\n"):
+                put("body", body)
+            put("tags", _clean_list(tags) if tags is not None else None)
+            relates = None
+            if relates_to is not None:
+                relates = [r for r in _clean_list(relates_to) if r != memory_id]
+                put("relates_to", relates)
+            put("source_ref", _clean_list(source_ref) if source_ref is not None else None)
+            if not changed:
+                return {"id": memory_id, "filepath": str(path), "status": "unchanged"}
+            mem.updated = utc_now()
+            mem.validate()
+            write_file(path, mem)
+            self.db.index_file(path)
+
+        result = {"id": memory_id, "filepath": str(path), "status": "updated", "changed": changed}
+        warnings = self._link_warnings(relates) if relates else []
+        if "body" in changed and _rewrite_ratio(original_body, mem.body) > 0.5:
+            warnings.append("large body rewrite: if the decision itself changed, use supersede_memory "
+                            "so the old version stays in history")
+        if warnings:
+            result["warnings"] = warnings
+        return result
+
+
+def _rewrite_ratio(old: str, new: str) -> float:
+    """Fraction of the text that differs (0 = identical, 1 = completely rewritten)."""
+    return 1.0 - difflib.SequenceMatcher(None, old, new, autojunk=False).ratio()
