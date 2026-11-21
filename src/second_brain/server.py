@@ -32,7 +32,10 @@ ids you actually need.
 {SAVE_CRITERIA}
 Search before writing. Lifecycle: decision changed -> supersede_memory (keeps history);
 feature/approach removed with no replacement -> archive_memory; typo, metadata, tag, link or
-code-pointer fix -> update_memory (edits in place, lists via add_*/remove_*)."""
+code-pointer fix -> update_memory (edits in place, lists via add_*/remove_*).
+search_library searches separately ingested reference documents (PDFs, manuals, web pages)
+and is never mixed into search_index. Use it only when a question needs those documents;
+distil durable takeaways into a memory with write_memory and the chunk's source as source_ref."""
 
 mcp = _Server("second-brain", instructions=INSTRUCTIONS)
 
@@ -149,6 +152,19 @@ def archive_memory(memory_id: str, reason: str) -> str:
     return _json(_compact(get_brain().archive_memory(memory_id, reason)))
 
 
+@mcp.tool(structured_output=False)
+@logged(_usage_file)
+def search_library(query: str, project: str | None = None, limit: int = 5) -> str:
+    """Search the reference library: documents (PDF, HTML/web pages, Markdown, text) that the
+    user ingested with `python -m second_brain ingest`. Separate from memories: it never
+    returns memories and search_index never returns these. Each result is a ~60-word snippet
+    with its source locator (`file.pdf#page=12`, `file.md#heading`, `URL#section`), document
+    title and doc id; [] means nothing relevant. project is case-insensitive. Use only when a
+    question needs those reference documents; save durable takeaways with write_memory
+    (source_ref = the locator)."""
+    return _json(get_brain().library.search(query, project, limit))
+
+
 def run() -> None:
     logging.basicConfig(stream=sys.stderr, level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -158,6 +174,9 @@ def run() -> None:
     def initial_sync() -> None:
         try:
             log.info("initial sync: %s", brain.sync())
+            embedded = brain.library.ensure_vectors()  # only after a model switch
+            if embedded:
+                log.info("library: embedded %d chunks", embedded)
         except Exception:
             log.exception("initial sync failed")
 

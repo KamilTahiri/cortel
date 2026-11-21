@@ -1,4 +1,4 @@
-"""Command line: `python -m second_brain [serve|rebuild|sync|stats|search|doctor|ui|hook-stop]`."""
+"""Command line: `python -m second_brain [serve|rebuild|sync|stats|search|doctor|ui|hook-stop|ingest|ingest-list|ingest-remove]`."""
 
 from __future__ import annotations
 
@@ -45,10 +45,47 @@ def rebuild(settings: Settings, embedder=None) -> dict:
     try:
         counts = brain.db.rebuild()
         stats = brain.db.stats()
+        library = brain.library.rebuild()
     finally:
         brain.close()
-    return {**stats, "indexed": counts["indexed"], "skipped": counts["skipped"],
+    return {**stats, "indexed": counts["indexed"], "skipped": counts["skipped"], "library": library,
             "seconds": round(time.perf_counter() - start, 2)}
+
+
+def _expand_sources(sources: list[str]) -> list[str]:
+    from second_brain.extract import KINDS
+    from second_brain.library import is_url
+
+    out = []
+    for src in sources:
+        p = Path(src).expanduser()
+        if not is_url(src) and p.is_dir():
+            out += sorted(str(f) for f in p.rglob("*") if f.is_file() and f.suffix.lower() in KINDS
+                          and not any(part.startswith(".") for part in f.relative_to(p).parts))
+        else:
+            out.append(src)
+    return out
+
+
+def _ingest(brain, args) -> int:
+    sources = _expand_sources(args.sources)
+    if args.title and len(sources) > 1:
+        print("error: --title needs exactly one document", file=sys.stderr)
+        return 2
+    failed = 0
+    for src in sources:
+        start = time.perf_counter()
+        try:
+            res = brain.library.ingest(src, args.project, title=args.title)
+        except Exception as exc:  # report and continue with the next document
+            print(f"error: {src}: {exc}", file=sys.stderr)
+            failed += 1
+            continue
+        res["seconds"] = round(time.perf_counter() - start, 2)
+        print(json.dumps(res, ensure_ascii=False))
+    if not sources:
+        print("error: no supported documents found", file=sys.stderr)
+    return 1 if failed or not sources else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -68,6 +105,16 @@ def main(argv: list[str] | None = None) -> int:
     p_search.add_argument("--project")
     p_search.add_argument("--history", action="store_true")
     p_search.add_argument("--limit", type=int, default=8)
+    p_search.add_argument("--library", action="store_true", help="search the reference library instead")
+    p_ing = sub.add_parser("ingest", help="add PDFs, web pages, Markdown or text files to the reference library")
+    p_ing.add_argument("sources", nargs="+", help="files, folders (searched recursively) or http(s) URLs")
+    p_ing.add_argument("--project", required=True)
+    p_ing.add_argument("--title", help="title for a single document (default: from the document)")
+    p_il = sub.add_parser("ingest-list", help="list reference library documents")
+    p_il.add_argument("--project")
+    p_il.add_argument("--json", action="store_true")
+    p_ir = sub.add_parser("ingest-remove", help="remove documents from the reference library")
+    p_ir.add_argument("ids", nargs="+", help="document ids (doc_xxxxxxxx)")
     p_doc = sub.add_parser("doctor", help="read-only health check of vault and index (exit 1 on issues)")
     p_doc.add_argument("--repo", help="check active memories' source_ref paths/SHAs against this repository")
     p_doc.add_argument("--project", help="project whose source_refs --repo checks (default: repo folder name)")
@@ -142,9 +189,32 @@ def main(argv: list[str] | None = None) -> int:
             print(format_summary(summary))
             print(json.dumps(brain.db.stats(), indent=2))
         elif command == "search":
-            brain.sync()
-            res = brain.search_index(args.query, args.project, args.history, args.limit)
+            if args.library:
+                res = brain.library.search(args.query, args.project, args.limit)
+            else:
+                brain.sync()
+                res = brain.search_index(args.query, args.project, args.history, args.limit)
             print(json.dumps(res, indent=2, ensure_ascii=False))
+        elif command == "ingest":
+            return _ingest(brain, args)
+        elif command == "ingest-list":
+            docs = brain.library.list(args.project)
+            if args.json:
+                print(json.dumps(docs, indent=2, ensure_ascii=False))
+            elif not docs:
+                print("library is empty" + (f" for project {args.project!r}" if args.project else ""))
+            for d in ([] if args.json else docs):
+                print(f"{d['id']}  [{d['project']}] {d['title']}  ({d['kind']}, {d['chunks']} chunks)\n"
+                      f"    {d['source']}")
+        elif command == "ingest-remove":
+            failed = 0
+            for doc_id in args.ids:
+                try:
+                    print(json.dumps(brain.library.remove(doc_id), ensure_ascii=False))
+                except ValueError as exc:
+                    print(f"error: {exc}", file=sys.stderr)
+                    failed += 1
+            return 1 if failed else 0
     finally:
         brain.close()
     return 0

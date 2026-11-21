@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "second-brain"
-version = "0.3.0"
+version = "0.4.0"
 description = "Local-first, token-efficient AI second brain exposed as an MCP server"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -15,6 +15,7 @@ dependencies = [
     "watchdog>=4.0",
     "PyYAML>=6.0",
     "numpy>=1.26",
+    "pypdf>=5.0",
 ]
 
 [project.optional-dependencies]

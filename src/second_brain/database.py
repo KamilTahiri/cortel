@@ -65,6 +65,31 @@ CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
     id, title, summary, tags, body,
     tokenize = "porter unicode61 tokenchars '_'"
 );
+-- Reference library (see library.py): a separate layer that search() never reads.
+CREATE TABLE IF NOT EXISTS docs (
+    id           TEXT PRIMARY KEY,
+    project      TEXT NOT NULL,
+    title        TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    dir          TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    ingested_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS docs_chunks (
+    id       TEXT PRIMARY KEY,
+    doc_id   TEXT NOT NULL,
+    ord      INTEGER NOT NULL,
+    locator  TEXT NOT NULL,
+    text     TEXT NOT NULL,
+    marks    TEXT NOT NULL DEFAULT '[]',
+    n_vec    INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_docs_chunks_doc ON docs_chunks(doc_id, ord);
+CREATE VIRTUAL TABLE IF NOT EXISTS docs_fts USING fts5(
+    id UNINDEXED, text,
+    tokenize = "porter unicode61 tokenchars '_'"
+);
 """
 
 
@@ -74,41 +99,42 @@ CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
 class _SqliteVecStore:
     backend = "sqlite-vec"
 
-    def __init__(self, conn: sqlite3.Connection, dim: int):
+    def __init__(self, conn: sqlite3.Connection, dim: int, table: str = "nodes_vec"):
         import sqlite_vec
 
         self._ser = sqlite_vec.serialize_float32
         self.conn = conn
         self.dim = dim
+        self.table = table
 
     def create(self) -> None:
         self.conn.execute(
-            f"CREATE VIRTUAL TABLE IF NOT EXISTS nodes_vec USING vec0("
+            f"CREATE VIRTUAL TABLE IF NOT EXISTS {self.table} USING vec0("
             f"id TEXT PRIMARY KEY, embedding float[{self.dim}] distance_metric=cosine)"
         )
 
     def upsert(self, node_id: str, vec: np.ndarray) -> None:
-        self.conn.execute("DELETE FROM nodes_vec WHERE id = ?", (node_id,))
+        self.conn.execute(f"DELETE FROM {self.table} WHERE id = ?", (node_id,))
         self.conn.execute(
-            "INSERT INTO nodes_vec(id, embedding) VALUES (?, ?)",
+            f"INSERT INTO {self.table}(id, embedding) VALUES (?, ?)",
             (node_id, self._ser(np.asarray(vec, dtype=np.float32).tolist())),
         )
 
     def delete(self, node_id: str) -> None:
-        self.conn.execute("DELETE FROM nodes_vec WHERE id = ?", (node_id,))
+        self.conn.execute(f"DELETE FROM {self.table} WHERE id = ?", (node_id,))
 
     def clear(self) -> None:
-        self.conn.execute("DELETE FROM nodes_vec")
+        self.conn.execute(f"DELETE FROM {self.table}")
 
     def has(self, node_id: str) -> bool:
-        return self.conn.execute("SELECT 1 FROM nodes_vec WHERE id = ?", (node_id,)).fetchone() is not None
+        return self.conn.execute(f"SELECT 1 FROM {self.table} WHERE id = ?", (node_id,)).fetchone() is not None
 
     def search(self, qvec: np.ndarray) -> list[tuple[str, float]]:
-        total = self.conn.execute("SELECT count(*) FROM nodes_vec").fetchone()[0]
+        total = self.conn.execute(f"SELECT count(*) FROM {self.table}").fetchone()[0]
         if not total:
             return []
         rows = self.conn.execute(
-            "SELECT id, distance FROM nodes_vec WHERE embedding MATCH ? AND k = ? ORDER BY distance",
+            f"SELECT id, distance FROM {self.table} WHERE embedding MATCH ? AND k = ? ORDER BY distance",
             (self._ser(np.asarray(qvec, dtype=np.float32).tolist()), min(total, 4096)),
         ).fetchall()
         return [(r[0], 1.0 - float(r[1])) for r in rows]
@@ -119,32 +145,33 @@ class _NumpyVecStore:
 
     backend = "numpy"
 
-    def __init__(self, conn: sqlite3.Connection, dim: int):
+    def __init__(self, conn: sqlite3.Connection, dim: int, table: str = "nodes_vec"):
         self.conn = conn
         self.dim = dim
+        self.table = table
 
     def create(self) -> None:
         self.conn.execute(
-            "CREATE TABLE IF NOT EXISTS nodes_vec (id TEXT PRIMARY KEY, embedding BLOB NOT NULL)"
+            f"CREATE TABLE IF NOT EXISTS {self.table} (id TEXT PRIMARY KEY, embedding BLOB NOT NULL)"
         )
 
     def upsert(self, node_id: str, vec: np.ndarray) -> None:
         self.conn.execute(
-            "INSERT OR REPLACE INTO nodes_vec(id, embedding) VALUES (?, ?)",
+            f"INSERT OR REPLACE INTO {self.table}(id, embedding) VALUES (?, ?)",
             (node_id, np.asarray(vec, dtype=np.float32).tobytes()),
         )
 
     def delete(self, node_id: str) -> None:
-        self.conn.execute("DELETE FROM nodes_vec WHERE id = ?", (node_id,))
+        self.conn.execute(f"DELETE FROM {self.table} WHERE id = ?", (node_id,))
 
     def clear(self) -> None:
-        self.conn.execute("DELETE FROM nodes_vec")
+        self.conn.execute(f"DELETE FROM {self.table}")
 
     def has(self, node_id: str) -> bool:
-        return self.conn.execute("SELECT 1 FROM nodes_vec WHERE id = ?", (node_id,)).fetchone() is not None
+        return self.conn.execute(f"SELECT 1 FROM {self.table} WHERE id = ?", (node_id,)).fetchone() is not None
 
     def search(self, qvec: np.ndarray) -> list[tuple[str, float]]:
-        rows = self.conn.execute("SELECT id, embedding FROM nodes_vec").fetchall()
+        rows = self.conn.execute(f"SELECT id, embedding FROM {self.table}").fetchall()
         if not rows:
             return []
         ids = [r[0] for r in rows]
@@ -264,6 +291,7 @@ class Database:
             self.conn.execute("PRAGMA synchronous=NORMAL")
             store_cls = _SqliteVecStore if _load_sqlite_vec(self.conn) else _NumpyVecStore
             self.vec = store_cls(self.conn, embedder.dim)
+            self.docs_vec = store_cls(self.conn, embedder.dim, table="docs_vec")
             self._init_schema()
         except BaseException:
             self.conn.close()  # e.g. a corrupt file: don't keep it locked (Windows)
@@ -309,7 +337,10 @@ class Database:
                 log.warning("embedding config changed (%s -> %s); vectors will be recomputed", meta, wanted)
                 c.execute("DROP TABLE IF EXISTS nodes_vec")
                 c.execute("UPDATE nodes SET embed_hash = NULL")
+                c.execute("DROP TABLE IF EXISTS docs_vec")
+                c.execute("UPDATE docs_chunks SET n_vec = 0")  # library.ensure_vectors() refills
             self.vec.create()
+            self.docs_vec.create()
             for k, v in wanted.items():
                 c.execute("INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)", (k, v))
 

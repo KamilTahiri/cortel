@@ -10,6 +10,8 @@ memories and queries work out of the box.
 - **Links by ID** (`dec_8f9a2b`), never by path — moving/renaming files never breaks the graph.
 - **Explicit lifecycle:** `active | superseded | archived`; searches return only `active` by default.
 - **Progressive retrieval:** `search_index` → `traverse_graph` → `read_memory`.
+- **Reference library (separate layer):** PDFs, web pages, Markdown and text files ingested into `library/`
+  and searched only with `search_library`; they never appear in `search_index`.
 
 ## Setup (Windows)
 
@@ -30,6 +32,10 @@ py -3.13 -m venv .venv
 | `python -m second_brain search "query"` | run `search_index` from the terminal |
 | `python -m second_brain doctor [--repo PATH] [--project NAME] [--fix] [--json]` | read-only health check, exit code 1 on issues (see below) |
 | `python -m second_brain ui [--port 8765] [--no-browser]` | local read-only web dashboard (see below) |
+| `python -m second_brain ingest <file\|folder\|url> ... --project NAME [--title T]` | add reference documents to the library (see below) |
+| `python -m second_brain ingest-list [--project NAME] [--json]` | list library documents |
+| `python -m second_brain ingest-remove <doc_id> ...` | remove library documents (folder + index rows) |
+| `python -m second_brain search "query" --library` | run `search_library` from the terminal |
 | `python -m second_brain hook-stop` | opt-in Claude Code `Stop` hook (see below) |
 
 ## Configuration (environment variables)
@@ -41,6 +47,7 @@ py -3.13 -m venv .venv
 | `SECOND_BRAIN_DB` | `$HOME/memory.db` |
 | `SECOND_BRAIN_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |
 | `SECOND_BRAIN_MODELS` | `$HOME/.models` (model cache; kept out of `%TEMP%` so Windows cleanup doesn't delete it) |
+| `SECOND_BRAIN_LIBRARY` | `$HOME/library` (ingested reference documents) |
 | `SECOND_BRAIN_EMBEDDER` | `fastembed` (or `hash`: lexical-only offline fallback, no model download) |
 | `SECOND_BRAIN_VECTOR_BACKEND` | auto (`numpy` forces the fallback instead of sqlite-vec) |
 | `SECOND_BRAIN_MIN_SIMILARITY` | per model (`0.34` for MiniLM, `0.60` for bge-small): cosine floor for vector-only search hits |
@@ -78,6 +85,8 @@ to an agent's round trip; the model loads lazily, so server startup stays fast.
 | `update_memory(memory_id, title?, summary?, body?, old_text?, new_text?, add_tags?, remove_tags?, add_relates_to?, remove_relates_to?, add_source_ref?, remove_source_ref?)` | `{id, status:"updated"\|"unchanged", changed?, previous?, warnings?}` — in-place fix (typo, metadata, link, code pointer): same id/file/history, `updated` bumped. Lists change only item by item (tags match case-insensitively), so adding a tag can't wipe the others; `previous` holds the old value of every changed field except the body. `old_text`→`new_text` patches the body (must match exactly once). Warns when >50% of the body is rewritten or a removal matched nothing |
 | `archive_memory(memory_id, reason)` | `{id, status:"archived"}` — retire an active memory with no replacement (feature deleted); the reason is appended to the body, the memory leaves default searches |
 
+| `search_library(query, project?, limit=5)` | `[{source, title, doc, project?, snippet}]` — reference library only (see below); `source` is a locator such as `manual.pdf#page=12`, `guide.md#rolling-back` or `https://site/page#section`, `snippet` ~60 words around the query words |
+
 MCP responses never include absolute file paths (the Brain API and CLI still do).
 
 ### Search ranking
@@ -109,6 +118,29 @@ Every tool call appends one line to `usage.jsonl` next to `memory.db`: `timestam
 
 All payloads are compact JSON strings.
 
+## Reference library
+
+Memories are short, curated *why* notes. Manuals, specs, papers and web pages are a different kind of
+knowledge, so they live in a strictly separate layer:
+
+- **Source of truth:** `library/<project>/<doc_id>/` holds the original file (or the fetched page) and a
+  `meta.json`. The index tables `docs`, `docs_chunks`, `docs_fts` and `docs_vec` in `memory.db` are derived
+  from it. `search_index` never reads them and `search_library` never reads the memory tables.
+- **Formats:** PDF (`pypdf`: pure Python, ~4 MB, no dependencies; chosen over `pymupdf`, whose 2.x release pulls
+  in ~110 MB including layout/LLM add-ons), HTML (standard library parser; `nav`, `footer`, `aside`, forms,
+  scripts and styles are skipped), Markdown and plain text. `http(s)` URLs are fetched once with
+  urllib (100 MB cap); scanned PDFs without a text layer are rejected (no OCR).
+- **Chunks:** ~300 words with 50 words of overlap. Each chunk keeps where its pages or sections change, so a
+  result points at the page or heading of the *matching words* (`#page=12`, a heading id/slug, `#L40` for text).
+- **Embeddings:** the same local model as memories. It reads at most 128 tokens (~85 words), so each chunk is
+  embedded as ~80-word windows and scores by its best window. Same relevance floor and keyword-coverage rule
+  as `search_index`; nonsense returns `[]`.
+- **Lifecycle:** re-ingesting the same file/URL for the same project replaces it (same `doc_id`);
+  `rebuild` re-extracts every stored document; a model switch re-embeds library chunks in the background on
+  server start (or via `rebuild` / `doctor --fix`). The file watcher and startup sync only look at `vault/`.
+- **Use it for** explicit reference questions. Durable takeaways belong in the vault: `write_memory` with the
+  chunk's locator in `source_ref`.
+
 ## Sync behaviour
 
 - **Move/rename:** the file's `id` is found at a new path → only `filepath` is updated (no re-embed).
@@ -130,8 +162,11 @@ unparseable files, non-canonical `status`/`type` case, duplicate ids, dangling l
 (with the successor), broken supersede chains, index drift (unindexed, changed or vanished files) and FTS/vector row
 count mismatches. `--repo PATH` also checks the `source_ref` paths (`file`, `file:line`, `file#L3-L9`) and commit SHAs of
 the active memories of the project named like the repo folder (or `--project`).
+It also checks the library: unreadable document folders, documents not indexed or changed since indexing, index
+rows whose folder is gone, chunks without vectors and FTS/vector row counts. After a model switch, memories and
+chunks without vectors are reported as `unembedded` (fixable).
 `--fix` applies only strictly safe repairs: lower-casing `status`/`type` in place (every other byte kept) and an
-incremental index sync. Everything else is left for a human.
+incremental sync of the memory index and/or the library. Everything else is left for a human.
 
 ## Web UI
 

@@ -1,4 +1,4 @@
-"""`python -m second_brain doctor`: deterministic, read-only health check of vault + index.
+"""`python -m second_brain doctor`: deterministic, read-only health check of vault, library + index.
 
 Opens memory.db read-only and never loads the embedding model. With `fix=True` only strictly
 safe repairs are applied: lower-casing `status`/`type` values in the frontmatter text, and an
@@ -25,7 +25,9 @@ _LINE_SUFFIX = re.compile(r"(?:#L\d+(?:-L?\d+)?|:\d+(?:[-:]\d+)?)$")
 _CASE_KEYS = ("status", "type")
 
 # Kinds an incremental sync resolves (the index is derived from the vault).
-INDEX_KINDS = {"unindexed", "stale_index", "index_path_mismatch", "stale_index_row"}
+INDEX_KINDS = {"unindexed", "stale_index", "index_path_mismatch", "stale_index_row", "unembedded"}
+# Kinds `Library.sync()` resolves (the library index is derived from library/).
+LIBRARY_KINDS = {"library_unindexed", "library_stale", "library_stale_row", "library_unembedded"}
 
 
 @dataclass
@@ -161,6 +163,12 @@ def _check_index(files: list[_File], conn: sqlite3.Connection | None) -> list[Is
         counts["nodes_vec"] = conn.execute("SELECT count(*) FROM nodes_vec").fetchone()[0]
     except sqlite3.Error:
         pass  # vec0 table without the extension loaded
+    unembedded = conn.execute("SELECT count(*) FROM nodes WHERE embed_hash IS NULL").fetchone()[0]
+    if unembedded and counts.get("nodes_vec", 0) < counts["nodes"]:
+        # After a model switch the vectors are dropped and recomputed by the next sync.
+        issues.append(Issue("unembedded", "nodes_vec",
+                            f"{unembedded} memories without vectors (model switch?)", fixable=True))
+        counts.pop("nodes_vec", None)
     for table in ("nodes_fts", "nodes_vec"):
         if table in counts and counts[table] != counts["nodes"]:
             issues.append(Issue("row_count_mismatch", table,
@@ -200,6 +208,59 @@ def _check_source_refs(files: list[_File], repo: Path, project: str | None) -> l
     return issues
 
 
+def _check_library(settings: Settings, conn: sqlite3.Connection | None) -> list[Issue]:
+    """Library folder vs. its index tables. Never touches the memory tables."""
+    import hashlib
+
+    from second_brain.library import scan_library
+
+    root = settings.library_path
+    disk, errors = scan_library(root)
+    issues = [Issue("library_unreadable", e["dir"], e["error"]) for e in errors]
+    if conn is None:
+        return issues
+    try:
+        rows = {r["id"]: r for r in conn.execute("SELECT id, dir, content_hash FROM docs")}
+    except sqlite3.Error:  # index created before the library existed
+        rows = {}
+        if disk:
+            issues.append(Issue("library_unindexed", "library", f"{len(disk)} document(s) not indexed", fixable=True))
+        return issues
+    for doc_id, d in disk.items():
+        rel = d.dir.relative_to(root).as_posix()
+        row = rows.get(doc_id)
+        if row is None:
+            issues.append(Issue("library_unindexed", rel, f"{doc_id} is not in the index", fixable=True))
+        elif row["content_hash"] != hashlib.sha256(d.data_path.read_bytes()).hexdigest():
+            issues.append(Issue("library_stale", rel, f"{doc_id}: stored file changed since indexing", fixable=True))
+    for doc_id, row in rows.items():
+        if doc_id not in disk:
+            issues.append(Issue("library_stale_row", row["dir"], f"{doc_id}: folder is gone", fixable=True))
+    missing = conn.execute("SELECT count(*) FROM docs_chunks WHERE n_vec = 0").fetchone()[0]
+    if missing:
+        issues.append(Issue("library_unembedded", "docs_chunks",
+                            f"{missing} chunk(s) without vectors (model switch?)", fixable=True))
+    chunks = conn.execute("SELECT count(*) FROM docs_chunks").fetchone()[0]
+    fts = conn.execute("SELECT count(*) FROM docs_fts").fetchone()[0]
+    if fts != chunks:
+        issues.append(Issue("row_count_mismatch", "docs_fts",
+                            f"{fts} rows vs {chunks} chunks: run `python -m second_brain rebuild`"))
+    try:
+        vecs = conn.execute("SELECT count(*) FROM docs_vec").fetchone()[0]
+        want = conn.execute("SELECT coalesce(sum(n_vec), 0) FROM docs_chunks").fetchone()[0]
+        if vecs != want:
+            issues.append(Issue("row_count_mismatch", "docs_vec",
+                                f"{vecs} vectors vs {want} expected: run `python -m second_brain rebuild`"))
+    except sqlite3.Error:
+        pass  # vec0 table without the extension loaded
+    orphans = conn.execute(
+        "SELECT count(*) FROM docs_chunks WHERE doc_id NOT IN (SELECT id FROM docs)").fetchone()[0]
+    if orphans:
+        issues.append(Issue("row_count_mismatch", "docs_chunks",
+                            f"{orphans} chunks of missing documents: run `python -m second_brain rebuild`"))
+    return issues
+
+
 def check(settings: Settings, repo: Path | None = None, project: str | None = None) -> list[Issue]:
     vault = settings.vault_dir
     files = _scan(vault) if vault.exists() else []
@@ -220,6 +281,7 @@ def check(settings: Settings, repo: Path | None = None, project: str | None = No
     conn = _connect_ro(settings.db_path)
     try:
         issues.extend(_check_index(files, conn))
+        issues.extend(_check_library(settings, conn))
     finally:
         if conn is not None:
             conn.close()
@@ -263,15 +325,19 @@ def fix(settings: Settings, issues: list[Issue], embedder=None) -> list[str]:
             path = settings.vault_dir / issue.where
             if path.exists() and _lowercase_keys(path):
                 done.append(f"lower-cased status/type in {issue.where}")
-    if done or any(i.kind in INDEX_KINDS for i in issues):
+    need_vault = done or any(i.kind in INDEX_KINDS for i in issues)
+    need_library = any(i.kind in LIBRARY_KINDS for i in issues)
+    if need_vault or need_library:
         from second_brain.brain import Brain
 
         brain = Brain(settings, embedder=embedder)
         try:
-            counts = brain.sync()
+            if need_vault:
+                done.append(f"synced index: {brain.sync()}")
+            if need_library:
+                done.append(f"synced library: {brain.library.sync()}")
         finally:
             brain.close()
-        done.append(f"synced index: {counts}")
     return list(dict.fromkeys(done))
 
 

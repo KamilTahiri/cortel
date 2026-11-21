@@ -4,6 +4,7 @@ Environment variables:
     SECOND_BRAIN_HOME     Base directory (default: the project root).
     SECOND_BRAIN_VAULT    Markdown vault directory (default: $HOME/vault).
     SECOND_BRAIN_DB       SQLite index path (default: $HOME/memory.db).
+    SECOND_BRAIN_LIBRARY  Reference library of ingested documents (default: $HOME/library).
     SECOND_BRAIN_MODEL    fastembed model name (default: paraphrase-multilingual-MiniLM-L12-v2).
     SECOND_BRAIN_MODELS   Model cache directory (default: $HOME/.models).
     SECOND_BRAIN_EMBEDDER "fastembed" (default) or "hash" (offline fallback).
@@ -31,6 +32,12 @@ class Settings:
     models_dir: Path | None = None
     embedder: str = "fastembed"
     min_similarity: float | None = None
+    library_dir: Path | None = None
+
+    @property
+    def library_path(self) -> Path:
+        """Ingested reference documents (PDF/HTML/text), kept apart from the vault."""
+        return self.library_dir or self.vault_dir.parent / "library"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -38,6 +45,7 @@ class Settings:
         vault = Path(os.environ.get("SECOND_BRAIN_VAULT", home / "vault")).expanduser()
         db = Path(os.environ.get("SECOND_BRAIN_DB", home / "memory.db")).expanduser()
         models = Path(os.environ.get("SECOND_BRAIN_MODELS", home / ".models")).expanduser()
+        library = Path(os.environ.get("SECOND_BRAIN_LIBRARY", home / "library")).expanduser()
         return cls(
             vault_dir=vault.resolve(),
             db_path=db.resolve(),
@@ -45,6 +53,7 @@ class Settings:
             models_dir=models.resolve(),
             embedder=os.environ.get("SECOND_BRAIN_EMBEDDER", "fastembed").lower(),
             min_similarity=_float_env("SECOND_BRAIN_MIN_SIMILARITY"),
+            library_dir=library.resolve(),
         )
 
 

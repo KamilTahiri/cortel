@@ -9,6 +9,7 @@ from pathlib import Path
 from second_brain.config import Settings
 from second_brain.database import Database
 from second_brain.embeddings import Embedder, make_embedder
+from second_brain.library import Library
 from second_brain.models import (ID_RE, MEMORY_TYPES, Memory, new_id, project_key, safe_dirname,
                                  slugify, utc_now)
 from second_brain.parser import ParseError, read_file, write_file
@@ -28,6 +29,8 @@ class Brain:
         self.embedder = embedder or make_embedder(settings.embedder, settings.model_name, settings.models_dir)
         self.db = Database(settings.db_path, self.vault_dir, self.embedder,
                            min_similarity=settings.min_similarity)
+        # Reference documents: separate tables and folder; search_index never sees them.
+        self.library = Library(settings.library_path, self.db)
 
     def close(self) -> None:
         self.db.close()
