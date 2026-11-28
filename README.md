@@ -28,7 +28,7 @@ py -3.13 -m venv .venv
 | `python -m second_brain serve` | MCP server over stdio (default command); starts the file watcher and an initial sync |
 | `python -m second_brain rebuild` | clear and refill every index table from the vault in one transaction, inside the existing `memory.db` (works while MCP servers have it open; only an unreadable file is recreated) |
 | `python -m second_brain sync` | incremental reconcile (hash-based; only changed files are re-parsed/re-embedded) |
-| `python -m second_brain stats` | MCP tool usage from `usage.jsonl`: calls, errors, average latency and estimated tokens per tool (`--json` for raw output, `--index` to add node/edge counts) |
+| `python -m second_brain stats` | MCP tool usage from `usage.jsonl`: calls, errors, average latency and estimated tokens per tool, plus empty and repeated searches and not-found `read_memory` ids (`--json` for raw output, `--index` to add node/edge counts) |
 | `python -m second_brain search "query"` | run `search_index` from the terminal |
 | `python -m second_brain doctor [--repo PATH] [--project NAME] [--fix] [--json]` | read-only health check, exit code 1 on issues (see below) |
 | `python -m second_brain ui [--port 8765] [--no-browser]` | local read-only web dashboard (see below) |
@@ -114,7 +114,7 @@ frontmatter and indexed for keyword search, so `search_index("src/foo.py")` find
 environment/tooling gotchas the repo doesn't already explain. Not routine implementation summaries that
 code, comments, README/AGENTS.md or git history already record. The same rule is in the server instructions.
 
-Every tool call appends one line to `usage.jsonl` next to `memory.db`: `timestamp` (UTC), `tool`, `duration_ms`, `input_chars`, `output_chars`, `est_tokens` (`(input+output)//4`), plus `error` when the call failed.
+Every tool call appends one line to `usage.jsonl` next to `memory.db`: `timestamp` (UTC), `tool`, `duration_ms`, `input_chars`, `output_chars`, `est_tokens` (`(input+output)//4`), plus `error` when the call failed. Searches (`search_index`, `search_library`) also log `query_hash` (8 hex chars of BLAKE2b over the lower-cased query; the text itself is never logged) and `result_count`; `read_memory` logs `not_found_count`. `stats` counts a search as repeated when the same hash recurs within 10 minutes. Lines written before 0.4.1 lack these fields and are left out of those numbers only.
 
 All payloads are compact JSON strings.
 
@@ -167,6 +167,12 @@ rows whose folder is gone, chunks without vectors and FTS/vector row counts. Aft
 chunks without vectors are reported as `unembedded` (fixable).
 `--fix` applies only strictly safe repairs: lower-casing `status`/`type` in place (every other byte kept) and an
 incremental sync of the memory index and/or the library. Everything else is left for a human.
+Advisory warnings never change the exit code: `long_summary` (an active memory's summary over 35 words; aim for one
+sentence under 30, since every search returns it) and `long_body` (over 400 words). `write_memory`,
+`supersede_memory` and `update_memory` return the same warnings in their result but still save.
+
+The MCP server loads the embedding model in its startup background thread (before the initial sync), so the
+session's first search no longer pays the multi-second model load and the `initialize` handshake never waits for it.
 
 ## Web UI
 

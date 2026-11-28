@@ -324,7 +324,8 @@ class Library:
 
     def ensure_vectors(self) -> int:
         """Embed chunks without vectors (after a model switch). Returns how many were embedded."""
-        rows = self.db.conn.execute("SELECT id, text FROM docs_chunks WHERE n_vec = 0").fetchall()
+        with self.db.lock:  # never race Database.close() (a closing connection can crash sqlite)
+            rows = self.db.conn.execute("SELECT id, text FROM docs_chunks WHERE n_vec = 0").fetchall()
         done = 0
         for i in range(0, len(rows), 256):
             batch = rows[i:i + 256]

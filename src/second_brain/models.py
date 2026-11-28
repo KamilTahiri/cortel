@@ -23,6 +23,22 @@ KNOWN_KEYS = frozenset({"id", "title", "type", "project", "status", "created", "
 ID_RE = re.compile(r"^[a-z]+_[0-9a-f]{6}$")
 _INVALID_DIR_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
+# Soft size limits: exceeding them only warns (search results carry every summary, so a long
+# summary costs tokens on every search; a long body is usually several memories in one).
+SUMMARY_MAX_WORDS = 35
+BODY_MAX_WORDS = 400
+
+
+def length_warnings(summary: str | None = None, body: str | None = None) -> list[str]:
+    """Warnings for a summary/body over the soft limits; pass None to skip a field."""
+    out = []
+    if summary is not None and (n := len(summary.split())) > SUMMARY_MAX_WORDS:
+        out.append(f"summary is {n} words (aim for one sentence under 30, max {SUMMARY_MAX_WORDS}): "
+                   "shorten it with update_memory")
+    if body is not None and (n := len(body.split())) > BODY_MAX_WORDS:
+        out.append(f"body is {n} words (max {BODY_MAX_WORDS}): keep memories atomic, split or trim it")
+    return out
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")

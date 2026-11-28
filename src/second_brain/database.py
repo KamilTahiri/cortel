@@ -642,6 +642,13 @@ class Database:
             params.extend(projects)
         return (" AND ".join(clauses) or "1=1"), params
 
+    def warm_baselines(self) -> None:
+        """Compute the anchor baselines now (several query embeddings) instead of inside the
+        session's first vector search."""
+        if self.min_margin is not None:
+            with self.lock:
+                self._baseline()
+
     def _baseline(self) -> dict[str, float]:
         """Mean similarity of every stored vector to the content-free anchors (cached until a
         vector changes)."""

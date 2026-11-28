@@ -10,8 +10,8 @@ from second_brain.config import Settings
 from second_brain.database import Database
 from second_brain.embeddings import Embedder, make_embedder
 from second_brain.library import Library
-from second_brain.models import (ID_RE, MEMORY_TYPES, Memory, new_id, project_key, safe_dirname,
-                                 slugify, utc_now)
+from second_brain.models import (ID_RE, MEMORY_TYPES, Memory, length_warnings, new_id, project_key,
+                                 safe_dirname, slugify, utc_now)
 from second_brain.parser import ParseError, read_file, write_file
 
 log = logging.getLogger(__name__)
@@ -37,6 +37,16 @@ class Brain:
 
     def sync(self) -> dict[str, int]:
         return self.db.sync_vault()
+
+    def warm_up(self) -> None:
+        """Load the embedding model now (one throwaway query embedding), so the first real
+        search of a session doesn't pay the multi-second model load."""
+        self.embedder.embed_query("warm up")
+
+    def warm_search(self) -> None:
+        """Precompute the vector-relevance baselines that the first search would otherwise
+        build (call after the startup sync, since a sync that changes vectors resets them)."""
+        self.db.warm_baselines()
 
     # ------------------------------------------------------------------ retrieval
 
@@ -147,7 +157,7 @@ class Brain:
         result = {"id": mem.id, "filepath": str(path), "status": "created"}
         if mem.project != (project or "").strip():
             result["project"] = mem.project  # tells the caller which existing spelling was used
-        warnings = self._link_warnings(relates)
+        warnings = self._link_warnings(relates) + length_warnings(mem.summary, mem.body)
         if warnings:
             result["warnings"] = warnings
         return result
@@ -189,7 +199,7 @@ class Brain:
             self.db.index_files([new_path, old_path])
 
         result = {"old_id": old_id, "new_id": new.id, "filepath": str(new_path), "status": "superseded"}
-        warnings = self._link_warnings(relates)
+        warnings = self._link_warnings(relates) + length_warnings(new.summary, new.body)
         if warnings:
             result["warnings"] = warnings
         return result
@@ -270,6 +280,8 @@ class Brain:
         if "body" in changed and _rewrite_ratio(original_body, mem.body) > 0.5:
             warnings.append("large body rewrite: if the decision itself changed, use supersede_memory "
                             "so the old version stays in history")
+        warnings += length_warnings(mem.summary if "summary" in changed else None,
+                                    mem.body if "body" in changed else None)
         if warnings:
             result["warnings"] = warnings
         return result

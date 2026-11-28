@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from second_brain.config import Settings
-from second_brain.models import Memory, project_key
+from second_brain.models import Memory, length_warnings, project_key
 from second_brain.parser import ParseError, content_hash, read_file, read_raw
 
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
@@ -128,6 +128,18 @@ def _check_links(files: list[_File]) -> list[Issue]:
         elif m.status == "superseded":
             issues.append(Issue("broken_supersede_chain", f.rel, "status superseded without superseded_by"))
     return issues
+
+
+def _check_lengths(files: list[_File]) -> list[Issue]:
+    """Soft warnings (never failures) for active memories over the summary/body word limits."""
+    out = []
+    for f in files:
+        if f.mem is None or f.mem.status != "active":
+            continue
+        for w in length_warnings(f.mem.summary, f.mem.body):
+            out.append(Issue("long_summary" if w.startswith("summary") else "long_body", f.rel,
+                             f"{f.mem.id}: {w}"))
+    return out
 
 
 def _check_index(files: list[_File], conn: sqlite3.Connection | None) -> list[Issue]:
@@ -341,6 +353,12 @@ def fix(settings: Settings, issues: list[Issue], embedder=None) -> list[str]:
     return list(dict.fromkeys(done))
 
 
+def warnings(settings: Settings) -> list[Issue]:
+    """Advisory findings that never make the check fail (currently: over-long memories)."""
+    vault = settings.vault_dir
+    return _check_lengths(_scan(vault) if vault.exists() else [])
+
+
 def run(settings: Settings, repo: Path | None = None, project: str | None = None,
         apply_fixes: bool = False, embedder=None) -> dict:
     issues = check(settings, repo, project)
@@ -349,19 +367,30 @@ def run(settings: Settings, repo: Path | None = None, project: str | None = None
         fixed = fix(settings, issues, embedder=embedder)
         issues = check(settings, repo, project)
     return {"ok": not issues, "issues": [asdict(i) for i in issues], "fixed": fixed,
+            "warnings": [asdict(w) for w in warnings(settings)],
             "vault": str(settings.vault_dir), "db": str(settings.db_path)}
+
+
+def _grouped(items: list[dict]) -> list[str]:
+    by_kind: dict[str, list[dict]] = defaultdict(list)
+    for i in items:
+        by_kind[i["kind"]].append(i)
+    lines = []
+    for kind, group in by_kind.items():
+        lines.append(f"\n{kind} ({len(group)})")
+        lines += [f"  {i['where']}: {i['detail']}" + ("  [--fix]" if i["fixable"] else "") for i in group]
+    return lines
 
 
 def format_report(report: dict) -> str:
     lines = [f"- fixed: {f}" for f in report["fixed"]]
     if report["ok"]:
         lines.append(f"doctor: no issues ({report['vault']})")
-        return "\n".join(lines)
-    by_kind: dict[str, list[dict]] = defaultdict(list)
-    for i in report["issues"]:
-        by_kind[i["kind"]].append(i)
-    lines.append(f"doctor: {len(report['issues'])} issue(s) in {report['vault']}")
-    for kind, items in by_kind.items():
-        lines.append(f"\n{kind} ({len(items)})")
-        lines += [f"  {i['where']}: {i['detail']}" + ("  [--fix]" if i["fixable"] else "") for i in items]
+    else:
+        lines.append(f"doctor: {len(report['issues'])} issue(s) in {report['vault']}")
+        lines += _grouped(report["issues"])
+    warns = report.get("warnings") or []
+    if warns:
+        lines.append(f"\n{len(warns)} warning(s) (advisory, exit code unaffected):")
+        lines += _grouped(warns)
     return "\n".join(lines)

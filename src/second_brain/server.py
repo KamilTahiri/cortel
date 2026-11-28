@@ -6,6 +6,7 @@ import json
 import logging
 import sys
 import threading
+import time
 
 try:  # mcp >= 2.0
     from mcp.server.mcpserver import MCPServer as _Server
@@ -14,7 +15,7 @@ except ImportError:  # mcp 1.x
 
 from second_brain.brain import Brain
 from second_brain.config import Settings
-from second_brain.usage import logged, usage_path
+from second_brain.usage import logged, query_hash, usage_path
 from second_brain.watcher import VaultWatcher
 
 log = logging.getLogger(__name__)
@@ -39,6 +40,8 @@ distil durable takeaways into a memory with write_memory and the chunk's source 
 
 mcp = _Server("second-brain", instructions=INSTRUCTIONS)
 
+STARTUP_JOIN_S = 15.0
+
 _brain: Brain | None = None
 _brain_lock = threading.Lock()
 
@@ -53,6 +56,19 @@ def get_brain() -> Brain:
 
 def _usage_file():
     return usage_path(get_brain().settings.db_path)
+
+
+def _search_extras(call: dict, result: str) -> dict:
+    """usage.jsonl fields for searches: a short query hash (spot repeats without logging the
+    text) and how many results came back (spot empty searches)."""
+    data = json.loads(result)
+    results = data.get("results", []) if isinstance(data, dict) else data
+    return {"query_hash": query_hash(call.get("query", "")), "result_count": len(results)}
+
+
+def _read_extras(call: dict, result: str) -> dict:
+    data = json.loads(result)
+    return {"not_found_count": sum(1 for d in data if isinstance(d, dict) and d.get("error") == "not found")}
 
 
 def _json(obj) -> str:
@@ -70,7 +86,7 @@ def _compact(obj):
 
 
 @mcp.tool(structured_output=False)
-@logged(_usage_file)
+@logged(_usage_file, extras=_search_extras)
 def search_index(query: str, project: str | None = None, include_history: bool = False,
                  limit: int = 8) -> str:
     """Hybrid keyword + semantic search over memories. Returns compact summaries only
@@ -90,7 +106,7 @@ def traverse_graph(memory_id: str, depth: int = 1, include_history: bool = False
 
 
 @mcp.tool(structured_output=False)
-@logged(_usage_file)
+@logged(_usage_file, extras=_read_extras)
 def read_memory(ids: list[str]) -> str:
     """Full frontmatter + Markdown body for the given memory ids."""
     return _json(_compact(get_brain().read_memory(ids)))
@@ -153,7 +169,7 @@ def archive_memory(memory_id: str, reason: str) -> str:
 
 
 @mcp.tool(structured_output=False)
-@logged(_usage_file)
+@logged(_usage_file, extras=_search_extras)
 def search_library(query: str, project: str | None = None, limit: int = 5) -> str:
     """Search the reference library: documents (PDF, HTML/web pages, Markdown, text) that the
     user ingested with `python -m second_brain ingest`. Separate from memories: it never
@@ -172,6 +188,13 @@ def run() -> None:
     watcher = VaultWatcher(brain.db).start()
 
     def initial_sync() -> None:
+        # Runs beside mcp.run(): the initialize handshake never waits for the model or the sync.
+        try:
+            start = time.perf_counter()
+            brain.warm_up()  # first, so the session's first search finds the model loaded
+            log.info("embedding model ready in %.1f s", time.perf_counter() - start)
+        except Exception:
+            log.exception("embedding warm-up failed (the first search will load the model)")
         try:
             log.info("initial sync: %s", brain.sync())
             embedded = brain.library.ensure_vectors()  # only after a model switch
@@ -179,10 +202,20 @@ def run() -> None:
                 log.info("library: embedded %d chunks", embedded)
         except Exception:
             log.exception("initial sync failed")
+        try:
+            brain.warm_search()  # after the sync: a sync that changes vectors resets the cache
+        except Exception:
+            log.exception("search warm-up failed (the first search will compute the baselines)")
 
-    threading.Thread(target=initial_sync, name="initial-sync", daemon=True).start()
+    startup = threading.Thread(target=initial_sync, name="initial-sync", daemon=True)
+    startup.start()
     try:
         mcp.run("stdio")
     finally:
         watcher.stop()
+        # A client that disconnects right after connecting must not close SQLite under the
+        # warm-up/sync thread (native access violation); a stuck thread is abandoned after 15 s.
+        startup.join(timeout=STARTUP_JOIN_S)
+        if startup.is_alive():
+            log.warning("startup thread still running at shutdown; closing anyway")
         brain.close()
