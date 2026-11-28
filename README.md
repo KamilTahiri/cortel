@@ -114,6 +114,12 @@ frontmatter and indexed for keyword search, so `search_index("src/foo.py")` find
 environment/tooling gotchas the repo doesn't already explain. Not routine implementation summaries that
 code, comments, README/AGENTS.md or git history already record. The same rule is in the server instructions.
 
+**Lots of information at once:** one memory per distinct decision or root cause, linked with `relates_to`;
+never bundle unrelated topics, and never split one indivisible topic into "Part 1 / Part 2". A single decision
+that is still over ~400 words after dropping code snippets and facts already in git stays one memory (the limit
+only warns). Large raw reference material (docs, tables, specs) goes into the library with `ingest`; the vault
+keeps the short takeaway with the library locator in `source_ref`.
+
 Every tool call appends one line to `usage.jsonl` next to `memory.db`: `timestamp` (UTC), `tool`, `duration_ms`, `input_chars`, `output_chars`, `est_tokens` (`(input+output)//4`), plus `error` when the call failed. Searches (`search_index`, `search_library`) also log `query_hash` (8 hex chars of BLAKE2b over the lower-cased query; the text itself is never logged) and `result_count`; `read_memory` logs `not_found_count`. `stats` counts a search as repeated when the same hash recurs within 10 minutes. Lines written before 0.4.1 lack these fields and are left out of those numbers only.
 
 All payloads are compact JSON strings.

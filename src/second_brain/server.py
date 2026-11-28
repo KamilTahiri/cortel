@@ -118,7 +118,12 @@ def write_memory(title: str, type: str, project: str, summary: str, body: str,
                  tags: list[str] | None = None, relates_to: list[str] | None = None,
                  source_ref: list[str] | None = None) -> str:
     """Create a new atomic memory (~100-400 words). type: decision | architecture | bugfix |
-    workflow | note. summary: one sentence. relates_to: ids of related memories.
+    workflow | note. summary: one sentence under 30 words. relates_to: ids of related memories.
+    Several distinct decisions/root causes -> one memory each, linked via relates_to; never
+    bundle unrelated topics or split one topic into "Part 1/2". One indivisible decision over
+    ~400 words (after dropping code and git-visible facts) stays one memory: the limit only
+    warns. Large raw reference docs/tables -> `ingest` into the library, and save only the
+    takeaway here with the library locator in source_ref.
     source_ref: code pointers (file paths, file:line, commit SHAs) the memory is about.
     project reuses an existing spelling case-insensitively (the result says which).
     Search first; if a memory on the topic exists, use supersede_memory or update_memory."""
