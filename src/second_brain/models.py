@@ -15,10 +15,18 @@ MEMORY_TYPES: dict[str, str] = {
     "workflow": "wf",
     "note": "note",
 }
+# Spellings agents guess for a type (e.g. from the `bug_` id prefix), mapped to the real type.
+TYPE_ALIASES: dict[str, str] = {"bug": "bugfix"}
 STATUSES = ("active", "superseded", "archived")
 RELATIONS = ("relates_to", "supersedes", "superseded_by")
 KNOWN_KEYS = frozenset({"id", "title", "type", "project", "status", "created", "updated", "supersedes",
                         "superseded_by", "relates_to", "tags", "source_ref", "summary"})
+
+def normalize_type(memory_type: str | None) -> str:
+    """Canonical memory type for tool input: case-insensitive, known aliases resolved."""
+    t = (memory_type or "").strip().lower()
+    return TYPE_ALIASES.get(t, t)
+
 
 ID_RE = re.compile(r"^[a-z]+_[0-9a-f]{6}$")
 _INVALID_DIR_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')

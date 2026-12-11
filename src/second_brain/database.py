@@ -280,6 +280,9 @@ class Database:
                                else getattr(embedder, "min_similarity", None))
         self.min_margin = getattr(embedder, "min_margin", None)
         self._baselines: dict[str, float] | None = None  # node id -> mean anchor similarity
+        # The anchors are constant, so their query vectors are embedded once per Database;
+        # a vector change then only re-runs the cheap vector scans, not ~10 model calls.
+        self._anchor_vecs: list[np.ndarray] | None = None
         self.lock = threading.RLock()
         self._tx_depth = 0
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -653,9 +656,11 @@ class Database:
         """Mean similarity of every stored vector to the content-free anchors (cached until a
         vector changes)."""
         if self._baselines is None:
+            if self._anchor_vecs is None:
+                self._anchor_vecs = [self.embedder.embed_query(a) for a in BASELINE_ANCHORS]
             sums: dict[str, float] = {}
-            for anchor in BASELINE_ANCHORS:
-                for node_id, sim in self.vec.search(self.embedder.embed_query(anchor)):
+            for anchor_vec in self._anchor_vecs:
+                for node_id, sim in self.vec.search(anchor_vec):
                     sums[node_id] = sums.get(node_id, 0.0) + sim
             self._baselines = {k: v / len(BASELINE_ANCHORS) for k, v in sums.items()}
         return self._baselines

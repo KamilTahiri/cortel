@@ -10,8 +10,8 @@ from second_brain.config import Settings
 from second_brain.database import Database
 from second_brain.embeddings import Embedder, make_embedder
 from second_brain.library import Library
-from second_brain.models import (ID_RE, MEMORY_TYPES, Memory, length_warnings, new_id, project_key,
-                                 safe_dirname, slugify, utc_now)
+from second_brain.models import (ID_RE, MEMORY_TYPES, Memory, length_warnings, new_id, normalize_type,
+                                 project_key, safe_dirname, slugify, utc_now)
 from second_brain.parser import ParseError, read_file, write_file
 
 log = logging.getLogger(__name__)
@@ -138,7 +138,7 @@ class Brain:
     def write_memory(self, title: str, type: str, project: str, summary: str, body: str,
                      tags: list[str] | None = None, relates_to: list[str] | None = None,
                      source_ref: list[str] | None = None) -> dict:
-        type = (type or "").strip().lower()
+        type = normalize_type(type)
         if type not in MEMORY_TYPES:
             raise ValueError(f"invalid type {type!r}; expected one of {list(MEMORY_TYPES)}")
         relates = _clean_list(relates_to)

@@ -117,8 +117,8 @@ def read_memory(ids: list[str]) -> str:
 def write_memory(title: str, type: str, project: str, summary: str, body: str,
                  tags: list[str] | None = None, relates_to: list[str] | None = None,
                  source_ref: list[str] | None = None) -> str:
-    """Create a new atomic memory (~100-400 words). type: decision | architecture | bugfix |
-    workflow | note. summary: one sentence under 30 words. relates_to: ids of related memories.
+    """Create a new atomic memory (~100-400 words). type: exactly one of decision |
+    architecture | bugfix | workflow | note (a bug is "bugfix", not "bug"). summary: one sentence under 30 words. relates_to: ids of related memories.
     Several distinct decisions/root causes -> one memory each, linked via relates_to; never
     bundle unrelated topics or split one topic into "Part 1/2". One indivisible decision over
     ~400 words (after dropping code and git-visible facts) stays one memory: the limit only
