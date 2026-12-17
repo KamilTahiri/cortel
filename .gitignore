@@ -11,3 +11,5 @@ __pycache__/
 build/
 .hook_state/
 library/
+# local UI screenshots of the real vault: never committed
+screenshots/
