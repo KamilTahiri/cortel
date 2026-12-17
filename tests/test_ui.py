@@ -228,13 +228,63 @@ def test_memory_bodies_are_never_parsed_as_html():
     assert "function markdown(" in script and 'markdown(m.body)' in script
 
 
-def test_header_mark_matches_the_logo_asset():
-    """The header mark (and the favicon cloned from it) is assets/brain-mark.svg with the colour as currentColor."""
+def _png(data):
+    """Decode an 8-bit non-interlaced PNG with the standard library: (width, height, colour type, rows of RGBA)."""
+    import struct
+    import zlib
+
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    pos, idat, ihdr = 8, b"", None
+    while pos < len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + length]
+        if kind == b"IHDR":
+            ihdr = struct.unpack(">IIBBBBB", body)
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + length
+    w, h, depth, ctype, _, _, interlace = ihdr
+    if ctype != 6 or depth != 8 or interlace:
+        return w, h, ctype, None
+    raw, bpp, stride, rows, prev = zlib.decompress(idat), 4, w * 4, [], bytearray(w * 4)
+    for y in range(h):
+        ft, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - bpp] if i >= bpp else 0
+            b, c = prev[i], prev[i - bpp] if i >= bpp else 0
+            if ft == 1: line[i] = (line[i] + a) & 255
+            elif ft == 2: line[i] = (line[i] + b) & 255
+            elif ft == 3: line[i] = (line[i] + (a + b) // 2) & 255
+            elif ft == 4:
+                p = a + b - c; pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                line[i] = (line[i] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 255
+        rows.append(line); prev = line
+    return w, h, ctype, rows
+
+
+def test_logo_is_a_clean_transparent_pink_mark():
+    """assets/brain-mark.png is the RGBA master; the header (1x/2x/3x) and favicons embedded in the page are
+    renditions of it: transparent corners and one solid pink everywhere, so no white or grey fringe can show."""
+    import base64
+    import struct
+
     root = Path(__file__).parents[1]
+    master = (root / "assets" / "brain-mark.png").read_bytes()
+    w, h, ctype, _ = (*struct.unpack(">II", master[16:24]), master[25], None)
+    assert (w, h, ctype) == (2048, 2048, 6)
+    assert not (root / "assets" / "brain-mark.svg").exists()
+
     page = (root / "src" / "second_brain" / "ui.html").read_text(encoding="utf-8")
-    asset = (root / "assets" / "brain-mark.svg").read_text(encoding="utf-8")
-    inline = page[page.index('id="brandMark"'):]
-    inline = inline[:inline.index("</svg>")]
-    shapes = lambda src: re.findall(r"<(?:path|circle)\b[^>]*>", src)
-    assert shapes(inline) and shapes(inline) == shapes(asset)
-    assert "#E882A1" in asset and "#E882A1" not in inline  # the header follows the theme accent
+    header = re.search(r"<!-- logo:header -->(.*?)<!-- /logo:header -->", page, re.S).group(1)
+    icons = re.search(r"<!-- logo:favicon -->(.*?)<!-- /logo:favicon -->", page, re.S).group(1)
+    assert 'id="brandMark"' in header and 'rel="icon"' in icons
+    uris = re.findall(r"data:image/png;base64,([A-Za-z0-9+/=]+)", header + icons)
+    sizes = []
+    for uri in uris:
+        w, h, ctype, rows = _png(base64.b64decode(uri))
+        sizes.append(w)
+        assert w == h and ctype == 6 and rows is not None
+        assert rows[0][3] == rows[0][-1] == rows[-1][3] == rows[-1][-1] == 0  # transparent corners
+        colours = {bytes(r[i:i + 3]) for r in rows for i in range(0, len(r), 4) if r[i + 3]}
+        assert colours == {bytes((238, 150, 174))}, colours
+    assert sizes == [84, 56, 28, 32, 64]  # <source> 3x, 2x, <img> 1x, then the favicons

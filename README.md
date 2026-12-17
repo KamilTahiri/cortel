@@ -189,7 +189,7 @@ read each body rendered as Markdown (headings, lists, bold/italic, inline code, 
 from DOM nodes, so HTML inside a memory shows as text and never runs), `source_ref` and clickable `relates_to` /
 supersedes / superseded-by / linked-from links, and see per-tool usage stats with proportion bars. Two themes cover
 every tab, the graph included: "Soft Cortex" (light, blush pink) and "Obsidian Rose" (dark), switched with `T` or the
-top-bar button; the brain-graph mark is also in `assets/brain-mark.svg`; `/` focuses search. It answers GET only, rejects
+top-bar button; the logo master is `assets/brain-mark.png` (2048 px, transparent), and `python scripts/build_logo.py [source]` cleans a new source image into it and re-embeds the header and favicon renditions (needs Pillow); `/` focuses search. It answers GET only, rejects
 requests for any other host name (DNS-rebinding guard) and sends a strict Content-Security-Policy.
 
 ### Graph: the knowledge universe
