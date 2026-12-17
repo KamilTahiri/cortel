@@ -185,9 +185,11 @@ session's first search no longer pays the multi-second model load and the `initi
 `python -m second_brain ui` serves a read-only dashboard on `http://127.0.0.1:8765/` (a free port if that one is
 taken) and opens it in the browser. Standard library only, decoupled from the MCP server: it reads the Markdown
 vault and `usage.jsonl` directly, loads no model and never writes. Filter by status, type and project, search,
-read the full Markdown, `source_ref` and clickable `relates_to` / supersedes / superseded-by / linked-from links,
-and see per-tool usage stats with proportion bars. Two themes cover every tab, the graph included: "Warm Cortex"
-(light) and "Obsidian Rose" (dark), switched with `T` or the top-bar button; `/` focuses search. It answers GET only, rejects
+read each body rendered as Markdown (headings, lists, bold/italic, inline code, fenced code blocks, quotes; built
+from DOM nodes, so HTML inside a memory shows as text and never runs), `source_ref` and clickable `relates_to` /
+supersedes / superseded-by / linked-from links, and see per-tool usage stats with proportion bars. Two themes cover
+every tab, the graph included: "Soft Cortex" (light, blush pink) and "Obsidian Rose" (dark), switched with `T` or the
+top-bar button; the brain-graph mark is also in `assets/brain-mark.svg`; `/` focuses search. It answers GET only, rejects
 requests for any other host name (DNS-rebinding guard) and sends a strict Content-Security-Policy.
 
 ### Graph: the knowledge universe

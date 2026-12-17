@@ -4,25 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Second Brain</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23C85A72' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='6' cy='7' r='2.4'/%3E%3Ccircle cx='18' cy='6' r='2.4'/%3E%3Ccircle cx='12' cy='17' r='3'/%3E%3Cpath d='M8.2 8.2 10.6 14.6M15.9 7.6 13.4 14.4M8.4 6.8h7.2'/%3E%3C/svg%3E">
+<link rel="icon" id="favicon" href="data:,">
 <style>
-/* "Warm Cortex" (light) and "Obsidian Rose" (dark): one palette for every tab, the graph included.
+/* "Soft Cortex" (light) and "Obsidian Rose" (dark): one palette for every tab, the graph included.
    Depth comes from 1px hairlines and quiet surfaces, not drop shadows. Badge fills are the solid result of a
-   ~13-16% hue tint over the surface, so their contrast can be measured. */
+   ~13-16% hue tint over the surface, so their contrast can be measured. Soft pink (--accent, --accent-fill) carries
+   fills, the slider and active markers with plum ink on top; --accent-text is the same rose, deep enough for text. */
 :root {
   color-scheme: light;
-  --bg: #FBF7F8; --surface: #FFFFFF; --panel: #F8F2F4; --raised: #FFFFFF; --hover: #F5EEF1;
-  --line: #EADFE3; --divider: #EADFE3; --edge: #94808A;
-  --text: #231B1E; --muted: #736369;
-  --accent: #C85A72; --accent-text: #A9465E; --accent-fill: #A9465E; --accent-soft: #F5E6EA; --on-accent: #FFFFFF; --focus: #C85A72;
-  --code-bg: #FAF5F7;
+  --bg: #FAF0F3; --surface: #FFFFFF; --panel: #FDF6F8; --raised: #FFFFFF; --hover: #F7E2E9;
+  --line: #EBD3DC; --divider: #EBD3DC; --edge: #9B7A8A;
+  --text: #26141B; --muted: #765A66;
+  --accent: #E882A1; --accent-text: #AB4365; --accent-fill: #F098B2; --accent-soft: #F7E2E9; --on-accent: #26141B; --focus: #AB4365;
+  --code-bg: #FBF4F6;
   --st-active-bg: #E6F3EC; --st-active-fg: #1D6A43;
   --st-superseded-bg: #F8F0E1; --st-superseded-fg: #7F5300;
   --st-archived-bg: #F0EEEF; --st-archived-fg: #5A4F54;
   --type-bg: #EAEEF7; --type-fg: #2F5089;
-  --plain-bg: #F4EEF0; --plain-fg: #3D3438;
+  --plain-bg: #F6EFF1; --plain-fg: #4A2F3A;
   --danger-fg: #A3201A; --ok-fg: #1D6A43; --ok-bg: #E6F3EC;
-  --overlay-shadow: 0 1px 2px rgba(35, 27, 30, .04), 0 6px 20px rgba(35, 27, 30, .06);
+  --overlay-shadow: 0 1px 2px rgba(38, 20, 27, .04), 0 6px 20px rgba(38, 20, 27, .07);
   --r-badge: 4px; --r-ctl: 6px; --r-card: 10px;
   --fs-xs: 12.5px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 17px; --fs-xl: 26px;
   --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
@@ -30,17 +31,17 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #110E10; --surface: #191518; --panel: #201A1E; --raised: #1F1A1D; --hover: #251E22;
-  --line: #2D2529; --divider: #2D2529; --edge: #76666E;
-  --text: #F2ECEE; --muted: #9E8F96;
-  --accent: #E07A90; --accent-text: #E07A90; --accent-fill: #E07A90; --accent-soft: #352329; --on-accent: #1A0F13; --focus: #E07A90;
-  --code-bg: #151114;
-  --st-active-bg: #1F2C25; --st-active-fg: #86D7A8;
-  --st-superseded-bg: #352818; --st-superseded-fg: #F0C478;
-  --st-archived-bg: #2B2629; --st-archived-fg: #C7BBC1;
-  --type-bg: #242633; --type-fg: #A9C2EE;
-  --plain-bg: #2B2629; --plain-fg: #DCD2D6;
-  --danger-fg: #FF9C94; --ok-fg: #86D7A8; --ok-bg: #1F2C25;
+  --bg: #130E12; --surface: #1C151A; --panel: #221A20; --raised: #201820; --hover: #271D24;
+  --line: #33262E; --divider: #33262E; --edge: #7A6570;
+  --text: #F2ECEE; --muted: #A8949D;
+  --accent: #F29CB5; --accent-text: #F29CB5; --accent-fill: #F29CB5; --accent-soft: #3A2830; --on-accent: #1A0F14; --focus: #F29CB5;
+  --code-bg: #170F15;
+  --st-active-bg: #222C27; --st-active-fg: #86D7A8;
+  --st-superseded-bg: #38281A; --st-superseded-fg: #F0C478;
+  --st-archived-bg: #2E262B; --st-archived-fg: #C7BBC1;
+  --type-bg: #262634; --type-fg: #A9C2EE;
+  --plain-bg: #34252D; --plain-fg: #E3D2D9;
+  --danger-fg: #FF9C94; --ok-fg: #86D7A8; --ok-bg: #222C27;
   --overlay-shadow: 0 8px 24px rgba(0, 0, 0, .35);
 }
 * { box-sizing: border-box; }
@@ -51,18 +52,18 @@ button, input, select { font: inherit; color: inherit; }
 ::selection { background: var(--accent-soft); }
 
 /* app bar: one hairline, tabs underlined in rose */
-.appbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: stretch; gap: 20px; height: 52px; padding: 0 20px;
+.appbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: stretch; gap: 20px; height: 52px; padding: 0 20px; overflow: hidden;
   background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 9px; flex: none; white-space: nowrap; }
-.brand .mark { width: 18px; height: 18px; color: var(--accent); flex: none; }
+.brand .mark { width: 22px; height: 22px; color: var(--accent); flex: none; }
 .brand b { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
 .brand span { color: var(--muted); font-size: var(--fs-sm); }
-.tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; }
+.tabs { display: flex; gap: 2px; min-width: 0; overflow: visible; }
 .tab { position: relative; display: flex; align-items: center; border: 0; background: transparent; padding: 0 12px; cursor: pointer;
   color: var(--muted); font-weight: 600; white-space: nowrap; }
 .tab:hover { color: var(--text); }
 .tab[aria-selected="true"] { color: var(--text); }
-.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px;
+.tab[aria-selected="true"]::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px 2px 0 0;
   background: var(--accent); }
 .spacer { flex: 1; }
 .readonly { align-self: center; color: var(--muted); font-size: var(--fs-sm); white-space: nowrap; }
@@ -148,8 +149,25 @@ code, .code { font-family: var(--mono); font-size: 12.5px; }
 .chips { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .chip { background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--r-badge); padding: 1px 6px; max-width: 100%; }
 .body { margin-top: 22px; }
-.body pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 14.5px/1.7 var(--sans); color: var(--text); }
-.body pre .mlink { font: inherit; }
+.md { font-size: 14.5px; line-height: 1.7; overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md p { margin: 0 0 .8em; }
+.md ul, .md ol { margin: 0 0 .9em; padding-left: 1.45em; }
+.md li { margin: .25em 0; }
+.md li > ul, .md li > ol { margin: .2em 0 .3em; }
+.md li::marker { color: var(--accent); }
+.md ol > li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.md strong { font-weight: 650; }
+.md .mdh { line-height: 1.3; margin: 1.3em 0 .5em; letter-spacing: -.01em; }
+.md h2.mdh { font-size: 19px; } .md h3.mdh { font-size: 16.5px; } .md h4.mdh, .md h5.mdh, .md h6.mdh { font-size: 15px; }
+.md .icode { background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--r-badge); padding: 0 4px; font-size: .88em; }
+.md pre.mdcode { margin: 0 0 1em; padding: 12px 14px; background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+  overflow-x: auto; font: 13px/1.6 var(--mono); white-space: pre; }
+.md pre.mdcode code { font: inherit; }
+.md blockquote { margin: 0 0 .9em; padding: 2px 0 2px 14px; border-left: 3px solid var(--accent-soft); color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
+.md a { color: var(--accent-text); text-underline-offset: 3px; }
+.md .mlink { font: inherit; }
 .empty { text-align: center; color: var(--muted); padding: 56px 16px; }
 .empty b { display: block; color: var(--text); font-size: var(--fs-lg); margin-bottom: 6px; }
 .error { color: var(--danger-fg); }
@@ -172,7 +190,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: 0; }
 td.barcell { width: 42%; }
 .bar { height: 6px; border-radius: 3px; background: var(--panel); overflow: hidden; }
-.bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); opacity: .75; }
+.bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 .hint { color: var(--muted); font-size: var(--fs-sm); margin: 14px 2px 0; }
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
@@ -192,6 +210,7 @@ td.barcell { width: 42%; }
 @media (max-width: 620px) {
   .brand span, .readonly { display: none; }
   .appbar { padding: 0 12px; gap: 10px; }
+  .tab { padding: 0 8px; }
   main { padding: 12px; }
   .detail { padding: 18px; }
   .dhead { flex-direction: column; }
@@ -215,7 +234,7 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
 .gbtn:active { filter: brightness(.92); }
 .gbtn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-text); background: var(--accent-soft); }
 .gbtn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
-.gbtn.primary:hover { filter: brightness(1.08); background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); }
+.gbtn.primary:hover { filter: brightness(.94); background: var(--accent-fill); color: var(--on-accent); border-color: var(--accent-fill); }
 .gbtn svg { width: 15px; height: 15px; }
 .gbtn .box { width: 13px; height: 13px; border: 1.5px solid currentColor; border-radius: 3px; display: grid; place-items: center; }
 .gbtn[aria-pressed="true"] .box::after { content: ""; width: 7px; height: 7px; border-radius: 1.5px; background: currentColor; }
@@ -302,7 +321,7 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
 </head>
 <body>
 <header class="appbar">
-  <div class="brand"><svg class="mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="7" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="17" r="3"/><path d="M8.2 8.2 10.6 14.6M15.9 7.6 13.4 14.4M8.4 6.8h7.2"/></svg><b>Second Brain</b><span id="brandCount"></span></div>
+  <div class="brand"><svg class="mark" id="brandMark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="1.4" d="M11 4.4C9.5 3.3 7.4 3.5 6.4 5.1 4.4 5.4 3.1 7.3 3.5 9.3 2.3 10.8 2.4 13.3 3.8 14.5 3.7 16.8 5.6 18.6 7.9 18.3 8.8 19.8 10.3 20.1 11 19.4"/><path stroke-width="1.4" d="M13 4.4C14.5 3.3 16.6 3.5 17.6 5.1 19.6 5.4 20.9 7.3 20.5 9.3 21.7 10.8 21.6 13.3 20.2 14.5 20.3 16.8 18.4 18.6 16.1 18.3 15.2 19.8 13.7 20.1 13 19.4"/><path stroke-width="1" opacity=".85" d="M7.3 7.6 9.4 11.2M6 12.3 9.4 11.2M8.3 15.6 9.4 11.2M7.3 7.6 6 12.3 8.3 15.6M16.7 7.6 14.6 11.2M18 12.3 14.6 11.2M15.7 15.6 14.6 11.2M16.7 7.6 18 12.3 15.7 15.6M9.4 11.2h5.2"/><g fill="currentColor" stroke="none"><circle cx="7.3" cy="7.6" r="1.35"/><circle cx="6" cy="12.3" r="1.35"/><circle cx="8.3" cy="15.6" r="1.35"/><circle cx="9.4" cy="11.2" r="1.5"/><circle cx="16.7" cy="7.6" r="1.35"/><circle cx="18" cy="12.3" r="1.35"/><circle cx="15.7" cy="15.6" r="1.35"/><circle cx="14.6" cy="11.2" r="1.5"/></g></svg><b>Second Brain</b><span id="brandCount"></span></div>
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab" role="tab" id="tabMem" aria-selected="true" data-view="memories">Memories</button>
     <button class="tab" role="tab" id="tabGraph" aria-selected="false" data-view="graph">Graph</button>
@@ -421,6 +440,14 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     back: ["M15 18l-6-6 6-6"],
   };
 
+  // favicon = the header's brain mark in soft pink (one copy of the geometry; assets/brain-mark.svg mirrors it)
+  (() => {
+    const mark = $("brandMark").cloneNode(true);
+    mark.setAttribute("xmlns", "http://www.w3.org/2000/svg"); mark.removeAttribute("class"); mark.removeAttribute("id");
+    mark.setAttribute("color", "#E882A1");
+    $("favicon").href = "data:image/svg+xml," + encodeURIComponent(mark.outerHTML.replaceAll("currentColor", "#E882A1"));
+  })();
+
   // ---------------------------------------------------------------- theme
   let themeHook = null;  // the Graph tab follows the theme switch (its stage stays dark unless light was picked)
   function storedTheme() { try { return localStorage.getItem("sb-theme"); } catch { return null; } }
@@ -526,6 +553,81 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
   $("q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderFilters(); renderList(); });
   $("fProject").addEventListener("change", (e) => { state.project = e.target.value; render(); });
 
+  // ---------------------------------------------------------------- markdown (safe by construction: DOM nodes and
+  // textContent only, never innerHTML, so HTML in a memory renders as literal text; links only for http(s) URLs)
+  const INLINE_RE = /(`+)([\s\S]*?[^`])\1(?!`)|\*\*(?=\S)([\s\S]*?\S)\*\*|__(?=\S)([\s\S]*?\S)__(?!\w)|\*(?=[^\s*])([\s\S]*?[^\s*])\*(?!\*)|(?<![\w\\])_(?=[^\s_])([\s\S]*?[^\s_])_(?![\w])|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  function mdInline(text) {
+    const out = []; let last = 0;
+    for (const m of text.matchAll(INLINE_RE)) {
+      if (m.index > last) out.push(...linkify(text.slice(last, m.index)));
+      if (m[1]) out.push(el("code", { class: "icode", text: m[2].replace(/^ (.+) $/, "$1") }));
+      else if (m[3] !== undefined || m[4] !== undefined) out.push(el("strong", {}, mdInline(m[3] ?? m[4])));
+      else if (m[5] !== undefined || m[6] !== undefined) out.push(el("em", {}, mdInline(m[5] ?? m[6])));
+      else out.push(el("a", { href: m[8], target: "_blank", rel: "noopener noreferrer", title: m[8] }, mdInline(m[7])));
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) out.push(...linkify(text.slice(last)));
+    return out;
+  }
+  const LIST_RE = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
+  function mdList(lines, i) {
+    const first = lines[i].match(LIST_RE), indent = first[1].length, ordered = /\d/.test(first[2]);
+    const node = el(ordered ? "ol" : "ul");
+    if (ordered && parseInt(first[2], 10) !== 1) node.start = parseInt(first[2], 10);
+    let li = null;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (!line.trim()) {  // a blank line ends the list unless another item of this list follows
+        const nx = lines[i + 1], nm = nx && nx.match(LIST_RE);
+        if (nm && nm[1].length >= indent) { i++; continue; }
+        break;
+      }
+      const m = line.match(LIST_RE);
+      if (m && m[1].length === indent && /\d/.test(m[2]) === ordered) { li = el("li", {}, mdInline(m[3])); node.append(li); i++; continue; }
+      if (m && m[1].length > indent && li) { const [sub, nx] = mdList(lines, i); li.append(sub); i = nx; continue; }
+      if (!m && li && /^\s+\S/.test(line)) { li.append(el("br"), ...mdInline(line.trim())); i++; continue; }
+      break;
+    }
+    return [node, i];
+  }
+  function markdown(src) {
+    const lines = src.replace(/\r\n?/g, "\n").split("\n"), out = [];
+    let i = 0, para = [];
+    const flush = () => {
+      if (!para.length) return;
+      const p = el("p");
+      para.forEach((l, j) => { if (j) p.append(el("br")); p.append(...mdInline(l)); });
+      out.push(p); para = [];
+    };
+    while (i < lines.length) {
+      const line = lines[i];
+      const fence = line.match(/^\s*(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/);
+      if (fence) {
+        flush();
+        const body = []; i++;
+        while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+        i++;
+        const pre = el("pre", { class: "mdcode" }, el("code", { text: body.join("\n") }));
+        if (fence[2]) pre.dataset.lang = fence[2];
+        out.push(pre); continue;
+      }
+      if (!line.trim()) { flush(); i++; continue; }
+      const h = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+      if (h) { flush(); out.push(el(`h${Math.min(6, h[1].length + 1)}`, { class: "mdh" }, mdInline(h[2]))); i++; continue; }
+      if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); out.push(el("hr")); i++; continue; }
+      if (/^\s{0,3}>/.test(line)) {
+        flush();
+        const q = [];
+        while (i < lines.length && /^\s{0,3}>/.test(lines[i])) q.push(lines[i++].replace(/^\s{0,3}>\s?/, ""));
+        out.push(el("blockquote", {}, markdown(q.join("\n")))); continue;
+      }
+      if (LIST_RE.test(line)) { flush(); const [node, nx] = mdList(lines, i); out.push(node); i = nx; continue; }
+      para.push(line.trim()); i++;
+    }
+    flush();
+    return out;
+  }
+
   // ---------------------------------------------------------------- detail
   function memLink(ref) {
     if (ref.missing) return el("span", { class: "missing", text: `${ref.id} (not found)` });
@@ -589,7 +691,7 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
         prop("File", pathEl(m.file), true)),
       m.summary ? el("p", { class: "summary", text: m.summary }) : null,
       warn,
-      el("div", { class: "body" }, el("pre", {}, linkify(m.body || "(empty body)"))),
+      el("div", { class: "body md" }, m.body && m.body.trim() ? markdown(m.body) : el("p", { class: "date", text: "(empty body)" })),
       el("div", { class: "relgrid" },
         el("section", { class: "section" }, el("h2", { text: "Links" }),
           rel.length ? el("div", { class: "links" }, rel) : el("span", { class: "date", text: "No links." })),
@@ -648,11 +750,11 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     // entity: slots are assigned once per load by size, filters never repaint survivors; a 9th+ key is "other".
     const PAL = {
       dark: { series: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"], other: "#8E8088",
-        bg0: "#110E10", bg1: "#1A1518", text: "#F2ECEE", halo: "rgba(17,14,16,.9)", edge: "rgba(242,236,238,.13)",
-        edgeHi: "rgba(242,236,238,.5)", evo: "#F0C478", ring: "#F2ECEE", glow: 0.5 },
+        bg0: "#130E12", bg1: "#1D161B", text: "#F2ECEE", halo: "rgba(19,14,18,.9)", edge: "rgba(242,226,233,.13)",
+        edgeHi: "rgba(242,226,233,.5)", evo: "#F0C478", ring: "#F29CB5", glow: 0.5 },
       light: { series: ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"], other: "#8A7D83",
-        bg0: "#F6EFF1", bg1: "#FFFFFF", text: "#231B1E", halo: "rgba(251,247,248,.94)", edge: "rgba(35,27,30,.16)",
-        edgeHi: "rgba(35,27,30,.55)", evo: "#9A6400", ring: "#231B1E", glow: 0.3 },
+        bg0: "#F6E4EA", bg1: "#FFFFFF", text: "#26141B", halo: "rgba(255,250,251,.94)", edge: "rgba(38,20,27,.16)",
+        edgeHi: "rgba(38,20,27,.55)", evo: "#9A6400", ring: "#AB4365", glow: 0.3 },
     };
     const TYPE_ORDER = ["decision", "architecture", "bugfix", "workflow", "note"];
     const LIVE = Infinity;  // timeline position "today": every memory in its real status
@@ -949,7 +1051,9 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       const prio = (n) => (n === G.focus ? 2e6 : n === G.hover ? 1e6 : 0) + n.degree * 10 + (n.hub ? 5 : 0);
       cands.sort((p, q) => prio(q.n) - prio(p.n));
       const placed = [];
-      const free = (b) => b.x0 > 2 && b.x1 < w - 2 && placed.every((o) => b.x1 < o.x0 || b.x0 > o.x1 || b.y1 < o.y0 || b.y0 > o.y1);
+      const PAD = 5;  // labels keep at least this gap between their boxes, so they never touch
+      const free = (b) => b.x0 > 2 && b.x1 < w - 2 &&
+        placed.every((o) => b.x1 + PAD <= o.x0 || b.x0 >= o.x1 + PAD || b.y1 + PAD <= o.y0 || b.y0 >= o.y1 + PAD);
       for (const c of cands) {
         const { n, x, y, r } = c, main = n === G.focus;
         ctx.font = `${main ? 700 : 600} ${main ? 14 : 12.5}px ${font}`;

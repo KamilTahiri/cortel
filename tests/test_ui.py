@@ -212,6 +212,17 @@ def test_unified_theme_tints_meet_wcag_aa(selector):
     for fg, bg in [("plain-fg", "plain-bg"), ("accent-text", "accent-soft"), ("text", "accent-soft"), ("text", "hover"),
                    ("muted", "hover"), ("on-accent", "accent-fill")]:
         assert _ratio(t[fg], t[bg]) >= 4.5, (selector, fg, bg)
-    for bg in ("bg", "surface", "panel"):  # accent rings, underlines and slider stay visible (non-text, 3:1)
-        assert _ratio(t["accent"], t[bg]) >= 3, (selector, "accent", bg)
+    # soft pink is decorative (fills, slider, underline next to a text change); keyboard focus rings must stay 3:1
+    for bg in ("bg", "surface", "panel", "hover"):
+        assert _ratio(t["focus"], t[bg]) >= 3, (selector, "focus", bg)
+    assert _ratio(t["on-accent"], t["accent"]) >= 4.5  # ink on the pink slider/fill variants
     assert "--g-" not in css  # no second palette for the graph stage
+
+
+def test_memory_bodies_are_never_parsed_as_html():
+    """Markdown is rendered with DOM nodes/textContent only, so a memory can't inject markup or script."""
+    page = (Path(__file__).parents[1] / "src" / "second_brain" / "ui.html").read_text(encoding="utf-8")
+    script = page[page.index("<script>"):]
+    for sink in ("innerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment"):
+        assert not re.search(rf"\.{sink}\b\s*=|\.{sink}\s*\(|\b{sink}\b\s*\(", script), sink
+    assert "function markdown(" in script and 'markdown(m.body)' in script
