@@ -112,6 +112,56 @@ class VaultView:
             "frontmatter_keys": list(meta),
         }
 
+    def graph(self) -> dict:
+        """Nodes and edges for the Graph tab.
+
+        Edges only join memories that exist. `relates_to` is undirected and deduplicated (A->B and B->A
+        are one edge); evolution edges are directed old -> new and taken from either side of the pair
+        (`supersedes` on the new memory or `superseded_by` on the old one), so a half-written pair
+        still shows. Links to ids that do not exist are counted in `dangling`, not drawn.
+        """
+        mems, errors = self._scan()
+        by_id = {m.id: m for _, m in mems}
+        edges: list[dict] = []
+        seen: set[tuple] = set()
+        dangling = 0
+
+        def add(kind: str, a: str, b: str) -> None:
+            nonlocal dangling
+            if a == b:
+                return
+            if a not in by_id or b not in by_id:
+                dangling += 1
+                return
+            key = (kind, a, b) if kind == "supersedes" else (kind, *sorted((a, b)))
+            if key in seen:
+                return
+            seen.add(key)
+            edges.append({"source": a, "target": b, "kind": kind})
+
+        for _, m in mems:
+            if m.superseded_by:
+                add("supersedes", m.id, m.superseded_by)
+            if m.supersedes:
+                add("supersedes", m.supersedes, m.id)
+        evolution = {tuple(sorted((e["source"], e["target"]))) for e in edges}
+        for _, m in mems:
+            for t in m.relates_to:
+                if tuple(sorted((m.id, t))) not in evolution:  # the evolution arrow already says more
+                    add("relates", m.id, t)
+
+        degree = Counter()
+        for e in edges:
+            degree[e["source"]] += 1
+            degree[e["target"]] += 1
+        nodes = [{
+            "id": m.id, "title": m.title, "type": m.type, "project": m.project, "status": m.status,
+            "created": m.created, "updated": m.updated, "summary": m.summary, "tags": m.tags,
+            "source_ref": m.source_ref, "degree": degree[m.id],
+        } for _, m in mems]
+        nodes.sort(key=lambda n: (n["created"], n["id"]))
+        return {"nodes": nodes, "edges": edges, "dangling": dangling, "unparseable": len(errors)}
+
     def stats(self, usage_file: Path) -> dict:
         mems, errors = self._scan()
         usage = summarize(usage_file)
@@ -171,6 +221,8 @@ def make_handler(view: VaultView, usage_file: Path, port_ref: list[int]):
                         return self._json({"error": "invalid id"}, 400)
                     found = view.memory(mem_id)
                     return self._json(found or {"error": "not found"}, 200 if found else 404)
+                if url.path == "/api/graph":
+                    return self._json(view.graph())
                 if url.path == "/api/stats":
                     return self._json(view.stats(usage_file))
                 return self._json({"error": "not found"}, 404)

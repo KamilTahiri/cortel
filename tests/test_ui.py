@@ -80,6 +80,45 @@ def test_stats(ui):
     assert s["usage"]["calls"] == 2 and s["usage"]["tools"]["search_index"]["errors"] == 1
 
 
+def test_graph_nodes_edges_and_evolution(ui):
+    req, ids = ui
+    r, body = req("/api/graph")
+    g = json.loads(body)
+    assert r.status == 200 and g["unparseable"] == 0
+    nodes = {n["id"]: n for n in g["nodes"]}
+    assert set(nodes) == set(ids.values())
+    # chronological order drives the growth replay
+    assert [n["created"] for n in g["nodes"]] == sorted(n["created"] for n in g["nodes"])
+    hub = nodes[ids["hub"]]
+    assert hub["source_ref"] == ["src/x.py:10"] and hub["summary"] == "Hub summary." and hub["project"] == "proj"
+    assert {(e["kind"], e["source"], e["target"]) for e in g["edges"]} == {
+        ("supersedes", ids["old"], ids["new"]),  # directed old -> new, once although both sides record it
+        ("relates", ids["hub"], ids["new"]),
+    }
+    assert g["dangling"] == 1  # hub -> note_ffffff is counted, not drawn
+    assert nodes[ids["new"]]["degree"] == 2 and nodes[ids["old"]]["degree"] == 1 and nodes[ids["hub"]]["degree"] == 1
+    assert nodes[ids["old"]]["status"] == "superseded"
+
+
+def test_graph_dedupes_mutual_links_and_keeps_isolated_nodes(settings):
+    from second_brain.ui import VaultView
+    b = Brain(settings, embedder=HashEmbedder())
+    a = b.write_memory("A", "decision", "p", "A.", "a")["id"]
+    c = b.write_memory("C", "note", "p", "C.", "c", relates_to=[a])["id"]
+    b.update_memory(a, add_relates_to=[c])
+    lone = b.write_memory("Lone", "workflow", "q", "Alone.", "x")["id"]
+    b.close()
+    g = VaultView(settings.vault_dir).graph()
+    assert len(g["edges"]) == 1 and g["edges"][0]["kind"] == "relates"
+    assert {n["id"]: n["degree"] for n in g["nodes"]}[lone] == 0
+
+
+def test_graph_of_an_empty_vault(settings):
+    from second_brain.ui import VaultView
+    settings.vault_dir.mkdir(parents=True, exist_ok=True)
+    assert VaultView(settings.vault_dir).graph() == {"nodes": [], "edges": [], "dangling": 0, "unparseable": 0}
+
+
 def test_bad_ids_hosts_and_methods_are_rejected(ui):
     req, _ = ui
     assert req("/api/memory?id=../../etc")[0].status == 400
@@ -136,3 +175,16 @@ def test_palette_text_pairs_meet_wcag_aa(selector):
         assert _ratio(t[fg], t[bg]) >= 4.5, (selector, fg, bg)
     for bg in surfaces:  # control edges stay visible
         assert _ratio(t["edge"], t[bg]) >= 3, (selector, "edge", bg)
+
+
+@pytest.mark.parametrize("selector", ['.gstage[data-g="dark"]', '.gstage[data-g="light"]'])
+def test_graph_stage_palette_meets_wcag_aa(selector):
+    css = (Path(__file__).parents[1] / "src" / "second_brain" / "ui.html").read_text(encoding="utf-8")
+    t = _tokens(css, selector)
+    surfaces = ["g-bg0", "g-bg1", "g-panel", "g-raised", "g-hover"]
+    for fg in ("g-text", "g-muted", "g-accent"):
+        for bg in surfaces:
+            assert _ratio(t[fg], t[bg]) >= 4.5, (selector, fg, bg)
+    assert _ratio(t["g-on-fill"], t["g-fill"]) >= 4.5
+    for bg in ("g-panel", "g-raised"):
+        assert _ratio(t["g-edge"], t[bg]) >= 3, (selector, "g-edge", bg)

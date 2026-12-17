@@ -172,6 +172,104 @@ td { padding: 7px 8px; border-bottom: 1px solid var(--divider); }
 td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 tr:last-child td { border-bottom: 0; }
 .hint { color: var(--muted); font-size: var(--fs-sm); margin: 12px 2px 0; }
+/* graph ("knowledge universe"): its own stage palette, dark unless the user explicitly picked light */
+body.graph-view { height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+body.graph-view main { flex: 1; min-height: 0; padding: 0; }
+#viewGraph { position: relative; height: 100%; overflow: hidden; }
+.gstage { position: absolute; inset: 0; background: var(--g-bg0); color: var(--g-text); font-size: var(--fs-md); }
+.gstage[data-g="dark"] {
+  color-scheme: dark;
+  --g-bg0: #080A12; --g-bg1: #161B2E; --g-panel: #141824; --g-raised: #1E2331; --g-hover: #282E42; --g-line: #2A3042;
+  --g-text: #E8EBF3; --g-muted: #A7AEC2; --g-edge: #6F7790; --g-accent: #B1A6FF; --g-fill: #5A47E0; --g-on-fill: #FFFFFF;
+  --g-shadow: 0 8px 28px rgba(0, 0, 0, .45);
+}
+.gstage[data-g="light"] {
+  color-scheme: light;
+  --g-bg0: #E4E8F1; --g-bg1: #FBFCFE; --g-panel: #FFFFFF; --g-raised: #F3F4F8; --g-hover: #ECE9FC; --g-line: #DADDE6;
+  --g-text: #1A1D27; --g-muted: #545B6E; --g-edge: #7A8194; --g-accent: #4433B8; --g-fill: #4B38C7; --g-on-fill: #FFFFFF;
+  --g-shadow: 0 4px 18px rgba(20, 24, 40, .14);
+}
+.gstage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.gstage canvas.panning { cursor: grabbing; }
+.gcard { background: var(--g-panel); border: 1px solid var(--g-line); border-radius: var(--r-card); box-shadow: var(--g-shadow); }
+.gtop { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; pointer-events: none; }
+.gtop > * { pointer-events: auto; }
+.ggroup { display: flex; gap: 6px; align-items: center; padding: 6px 8px; }
+.ggroup .glab { color: var(--g-muted); font-size: var(--fs-sm); font-weight: 600; padding: 0 4px; white-space: nowrap; }
+.gbtn { border: 1px solid var(--g-edge); background: var(--g-raised); color: var(--g-text); border-radius: var(--r-ctl); padding: 5px 11px;
+  font-size: var(--fs-sm); font-weight: 600; cursor: pointer; display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; }
+.gbtn:hover { border-color: var(--g-accent); background: var(--g-hover); }
+.gbtn:active { filter: brightness(.92); }
+.gbtn[aria-pressed="true"] { border-color: var(--g-accent); color: var(--g-accent); background: var(--g-hover); }
+.gbtn.primary { background: var(--g-fill); border-color: var(--g-fill); color: var(--g-on-fill); }
+.gbtn.primary:hover { filter: brightness(1.12); }
+.gbtn svg { width: 15px; height: 15px; }
+.gbtn .box { width: 13px; height: 13px; border: 1.5px solid currentColor; border-radius: 3px; display: grid; place-items: center; }
+.gbtn[aria-pressed="true"] .box::after { content: ""; width: 7px; height: 7px; border-radius: 1.5px; background: currentColor; }
+.gbtn .n { color: var(--g-muted); font-weight: 600; }
+.gbtn.copied { color: var(--ok-fg); background: var(--ok-bg); border-color: var(--ok-edge); }
+.gbtn.failed { color: var(--danger-fg); border-color: var(--danger-fg); }
+.gstage[data-g="dark"] .gbtn.failed { color: #FF9C94; border-color: #FF9C94; }
+.gsearch { width: 210px; padding: 6px 10px; border: 1px solid var(--g-edge); border-radius: var(--r-ctl); background: var(--g-raised); color: var(--g-text); }
+.gsearch::placeholder { color: var(--g-muted); }
+.gspacer { flex: 1; }
+.glegend { position: absolute; left: 12px; top: 66px; width: 250px; max-height: calc(100% - 66px - 92px); display: flex; flex-direction: column; }
+.glegend header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px 6px; }
+.glegend header b { font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--g-muted); }
+.glegend .gcount { padding: 0 12px 8px; color: var(--g-muted); font-size: var(--fs-sm); }
+.glegend .litems { overflow-y: auto; padding: 0 6px 6px; display: grid; gap: 2px; }
+.glegend.collapsed .litems, .glegend.collapsed .ghint, .glegend.collapsed .gcount { display: none; }
+.litem { display: flex; width: 100%; align-items: center; gap: 9px; padding: 5px 8px; border: 1px solid transparent; border-radius: var(--r-ctl);
+  background: transparent; color: var(--g-text); cursor: pointer; text-align: left; font-size: var(--fs-sm); }
+.litem:hover { background: var(--g-hover); }
+.litem[aria-pressed="true"] { border-color: var(--g-accent); background: var(--g-hover); }
+.litem .lname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.litem .n { color: var(--g-muted); font-variant-numeric: tabular-nums; }
+.litem.off .lname { text-decoration: line-through; color: var(--g-muted); }
+.litem.off .ldot { opacity: .35; }
+.ldot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.glinkbtn { border: 0; background: none; color: var(--g-accent); cursor: pointer; padding: 0; font-size: var(--fs-sm); font-weight: 600; }
+.glinkbtn:hover { text-decoration: underline; }
+.ghint { border-top: 1px solid var(--g-line); padding: 8px 12px 10px; color: var(--g-muted); font-size: var(--fs-sm); line-height: 1.45; }
+.gpanel { position: absolute; top: 66px; right: 12px; bottom: 84px; width: min(380px, calc(100% - 24px)); overflow-y: auto; padding: 16px 18px 18px;
+  transform: translateX(calc(100% + 24px)); visibility: hidden; transition: transform .22s ease, visibility 0s linear .22s; }
+.gpanel.open { transform: none; visibility: visible; transition: transform .22s ease; }
+.gpanel .ghead { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.gpanel h2 { margin: 0; font-size: var(--fs-lg); line-height: 1.3; overflow-wrap: anywhere; }
+.gpanel .gclose { flex: none; width: 32px; height: 32px; padding: 0; justify-content: center; }
+.gpanel .gsum { margin: 10px 0 0; line-height: 1.5; }
+.gpanel .gdates { margin-top: 8px; color: var(--g-muted); font-size: var(--fs-sm); }
+.gsec { margin-top: 16px; }
+.gsec h3 { margin: 0 0 6px; font-size: var(--fs-sm); text-transform: uppercase; letter-spacing: .04em; color: var(--g-muted); }
+.glinks { display: grid; gap: 2px; }
+.glink { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 5px 6px; border: 0; border-radius: var(--r-ctl);
+  background: transparent; color: var(--g-text); cursor: pointer; font-size: var(--fs-sm); }
+.glink:hover { background: var(--g-hover); }
+.glink .lname { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.glink .evo { color: var(--g-muted); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; }
+.gchip { font-family: var(--mono); font-size: 12.5px; background: var(--g-raised); border: 1px solid var(--g-line); border-radius: var(--r-badge);
+  padding: 1px 6px; overflow-wrap: anywhere; }
+.gactions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+.greplay { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(860px, calc(100% - 24px));
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.greplay .gplay { min-width: 84px; justify-content: center; }
+.greplay input[type="range"] { flex: 1; min-width: 60px; accent-color: var(--g-fill); }
+.greplay .gwhen { min-width: 172px; text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.greplay .gwhen b { font-weight: 650; }
+.greplay .gwhen span { color: var(--g-muted); }
+.gempty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 24px 28px; text-align: center; max-width: 420px; }
+.gempty b { display: block; font-size: var(--fs-lg); margin-bottom: 6px; }
+.gempty p { margin: 0 0 12px; color: var(--g-muted); }
+@media (max-width: 899px) {
+  .glegend { width: 210px; }
+  .gpanel { left: 12px; width: auto; }
+  .gsearch { width: 150px; }
+}
+@media (max-width: 620px) {
+  .ggroup .glab, .greplay .gwhen span { display: none; }
+  .greplay .gwhen { min-width: 92px; }
+}
+
 [hidden] { display: none !important; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
@@ -196,6 +294,7 @@ tr:last-child td { border-bottom: 0; }
   <div class="brand"><b>Second Brain</b><span id="brandCount"></span></div>
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab" role="tab" id="tabMem" aria-selected="true" data-view="memories">Memories</button>
+    <button class="tab" role="tab" id="tabGraph" aria-selected="false" data-view="graph">Graph</button>
     <button class="tab" role="tab" id="tabUse" aria-selected="false" data-view="usage">Usage</button>
   </nav>
   <div class="spacer"></div>
@@ -216,6 +315,44 @@ tr:last-child td { border-bottom: 0; }
       <div class="list" id="list" role="list"></div>
     </div>
     <div class="card detailcard"><div class="detail" id="detail"></div></div>
+  </section>
+
+  <section id="viewGraph" hidden>
+    <div class="gstage" id="gStage" data-g="dark">
+      <canvas id="gCanvas" role="img" aria-label="Knowledge graph of memories. The Memories tab lists the same data as text."></canvas>
+      <div class="gtop">
+        <div class="gcard ggroup" role="group" aria-label="Color by">
+          <span class="glab">Color by</span>
+          <button class="gbtn" type="button" id="gByProject" aria-pressed="true">Project</button>
+          <button class="gbtn" type="button" id="gByType" aria-pressed="false">Type</button>
+        </div>
+        <div class="gcard ggroup" role="group" aria-label="History">
+          <span class="glab">Show</span>
+          <button class="gbtn" type="button" id="gShowSup" aria-pressed="true" title="Show memories replaced by a newer decision"><span class="box"></span>Superseded <span class="n" id="gNSup"></span></button>
+          <button class="gbtn" type="button" id="gShowArc" aria-pressed="false" title="Show archived memories"><span class="box"></span>Archived <span class="n" id="gNArc"></span></button>
+        </div>
+        <div class="gspacer"></div>
+        <div class="gcard ggroup">
+          <input id="gFind" class="gsearch" type="search" placeholder="Find a memory…" aria-label="Find a memory in the graph (/)">
+          <button class="gbtn" type="button" id="gReset" title="Fit the whole graph in view (R)">Reset view</button>
+        </div>
+      </div>
+      <div class="gcard glegend" id="gLegend">
+        <header><b id="gLegendTitle">Projects</b><button class="glinkbtn" type="button" id="gLegendAll" hidden>Show all</button>
+          <button class="glinkbtn" type="button" id="gLegendToggle" aria-expanded="true">Hide</button></header>
+        <div class="gcount" id="gCount" aria-live="polite"></div>
+        <div class="litems" id="gItems"></div>
+        <div class="ghint">Click to solo · Ctrl+click to hide.<br>Click a node to focus · drag to move · wheel to zoom · Space replays.</div>
+      </div>
+      <aside class="gcard gpanel" id="gPanel" aria-label="Selected memory"></aside>
+      <div class="gcard greplay" id="gReplay">
+        <button class="gbtn primary gplay" type="button" id="gPlay" title="Replay the vault's growth (Space)">Play</button>
+        <button class="gbtn" type="button" id="gSpeed" title="Replay speed">1×</button>
+        <input type="range" id="gTime" min="0" max="1000" value="1000" aria-label="Timeline: show the vault as it was on a date">
+        <div class="gwhen" id="gWhen"></div>
+      </div>
+      <div class="gcard gempty" id="gEmpty" hidden></div>
+    </div>
   </section>
 
   <section id="viewUsage" hidden></section>
@@ -272,10 +409,12 @@ tr:last-child td { border-bottom: 0; }
   };
 
   // ---------------------------------------------------------------- theme
+  let themeHook = null;  // the Graph tab follows the theme switch (its stage stays dark unless light was picked)
   function storedTheme() { try { return localStorage.getItem("sb-theme"); } catch { return null; } }
   function applyTheme(t) {
     document.documentElement.dataset.theme = t;
     const btn = $("theme"); btn.replaceChildren(svg(t === "dark" ? ICONS.sun : ICONS.moon));
+    if (themeHook) themeHook();
   }
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
   applyTheme(storedTheme() || (systemDark.matches ? "dark" : "light"));
@@ -288,9 +427,9 @@ tr:last-child td { border-bottom: 0; }
   $("theme").addEventListener("click", toggleTheme);
 
   // ---------------------------------------------------------------- copy (one behaviour for every copy button)
-  function copyButton(getText, label = "Copy") {
+  function copyButton(getText, label = "Copy", cls = "btn") {
     const icon = el("span", {}, svg(ICONS.copy)); const text = el("span", { text: label });
-    const btn = el("button", { class: "btn", type: "button", title: `${label} to clipboard` }, icon, text);
+    const btn = el("button", { class: cls, type: "button", title: `${label} to clipboard` }, icon, text);
     let timer = null;
     btn.addEventListener("click", async () => {
       clearTimeout(timer);
@@ -421,7 +560,9 @@ tr:last-child td { border-bottom: 0; }
         el("div", {}, el("h1", { text: m.title }),
           el("div", { class: "badges" }, statusBadge(m.status), badge(m.type, "b-type"), badge(m.project, "b-plain"),
             ...m.tags.map((t) => badge(`#${t}`, "b-plain")))),
-        copyButton(() => m.id, "Copy id")),
+        el("div", { class: "badges" },
+          el("button", { class: "btn", type: "button", title: "Focus this memory in the Graph tab", onclick: () => go(`#/graph/${m.id}`) }, "Show in graph"),
+          copyButton(() => m.id, "Copy id"))),
       m.summary ? el("p", { class: "summary", text: m.summary }) : null,
       warn,
       el("div", { class: "grid2" },
@@ -476,17 +617,574 @@ tr:last-child td { border-bottom: 0; }
       el("p", { class: "hint", text: `Source: ${u.file} · tokens are estimated as (input + output characters) / 4.` }));
   }
 
+  // ---------------------------------------------------------------- graph ("knowledge universe")
+  const Graph = (() => {
+    // Categorical slots in fixed order (dataviz reference palette, light and dark steps). Colour follows the
+    // entity: slots are assigned once per load by size, filters never repaint survivors; a 9th+ key is "other".
+    const PAL = {
+      dark: { series: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"], other: "#8A90A2",
+        bg0: "#080A12", bg1: "#161B2E", text: "#E8EBF3", halo: "rgba(8,10,18,.88)", edge: "rgba(190,200,235,.17)",
+        edgeHi: "rgba(215,222,245,.6)", evo: "#F5C977", ring: "#FFFFFF", glow: 0.6 },
+      light: { series: ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"], other: "#7D8496",
+        bg0: "#E4E8F1", bg1: "#FBFCFE", text: "#1A1D27", halo: "rgba(251,252,254,.92)", edge: "rgba(40,50,80,.2)",
+        edgeHi: "rgba(30,40,70,.62)", evo: "#A86A00", ring: "#1A1D27", glow: 0.28 },
+    };
+    const TYPE_ORDER = ["decision", "architecture", "bugfix", "workflow", "note"];
+    const LIVE = Infinity;  // timeline position "today": every memory in its real status
+    const G = {
+      loaded: false, nodes: [], byId: new Map(), edges: [], keys: { project: [], type: [] }, counts: { project: new Map(), type: new Map() },
+      slot: { project: new Map(), type: new Map() }, anchors: new Map(), colorBy: "project", solo: new Set(), hidden: new Set(),
+      showSup: true, showArc: false, focus: null, hover: null, matches: null, T: LIVE, tMin: 0, tMax: 1, playing: false, speed: 1,
+      lastNow: null, alpha: 1, alphaTarget: 0, view: { x: 0, y: 0, k: 1 }, viewTarget: null, userMoved: false, press: null, drag: null,
+      w: 0, h: 0, dpr: 1, running: false, dirty: true, visDirty: true, glow: new Map(), theme: "dark", visible: 0, pendingFocus: null,
+    };
+    const stage = $("gStage"), canvas = $("gCanvas"), ctx = canvas.getContext("2d");
+    const pal = () => PAL[G.theme];
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const hash = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
+    const easeOutBack = (t) => { const c = 1.6; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+    const rgba = (hex, a) => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${a})`;
+    const day = (t) => new Date(t).toISOString().slice(0, 10);
+
+    // ------------------------------------------------ data
+    function colorOf(n) { const s = G.slot[G.colorBy].get(n[G.colorBy]); return s >= 0 ? pal().series[s] : pal().other; }
+    function colorOfKey(k) { const s = G.slot[G.colorBy].get(k); return s >= 0 ? pal().series[s] : pal().other; }
+    function statusAt(n, T) {  // lifecycle state as of timeline position T
+      if (n.tArc !== LIVE && T >= n.tArc) return "archived";
+      if (n.tSup !== LIVE && T >= n.tSup) return "superseded";
+      return "active";
+    }
+    function passes(n) {
+      if (G.T !== LIVE && n.t0 > G.T) return false;
+      const key = n[G.colorBy];
+      if (G.solo.size ? !G.solo.has(key) : G.hidden.has(key)) return false;
+      const st = statusAt(n, G.T);
+      return !((st === "superseded" && !G.showSup) || (st === "archived" && !G.showArc));
+    }
+
+    async function load() {
+      let data;
+      try { data = await api("/api/graph"); }
+      catch (e) { showEmpty("Could not load the graph", `${e.message}.`); return; }
+      const fresh = !G.loaded;
+      const prev = G.byId;
+      G.byId = new Map();
+      G.nodes = data.nodes.map((d) => {
+        const n = Object.assign(prev.get(d.id) || { x: 0, y: 0, vx: 0, vy: 0, fx: null, fy: null, a: 0, dim: 1, born: 0, vis: false, placed: false }, d);
+        n.r = 4.5 + 2.6 * Math.sqrt(d.degree);
+        n.t0 = Date.parse(d.created) || 0;
+        n.nb = new Set(); n.rel = []; n.succ = null; n.pred = [];
+        G.byId.set(n.id, n);
+        return n;
+      });
+      G.edges = data.edges.filter((e) => G.byId.has(e.source) && G.byId.has(e.target)).map((e) => {
+        const s = G.byId.get(e.source), t = G.byId.get(e.target);
+        s.nb.add(t); t.nb.add(s);
+        if (e.kind === "supersedes") { s.succ = t; t.pred.push(s); } else { s.rel.push(t); t.rel.push(s); }
+        return { s, t, kind: e.kind };
+      });
+      let tMin = Infinity, tMax = -Infinity;
+      for (const n of G.nodes) {
+        const upd = Date.parse(n.updated) || n.t0;
+        n.tSup = n.status === "active" ? LIVE : n.succ ? Math.max(n.t0, n.succ.t0) : n.status === "superseded" ? Math.max(n.t0, upd) : LIVE;
+        n.tArc = n.status === "archived" ? Math.max(n.t0, upd) : LIVE;
+        for (const t of [n.t0, n.tSup, n.tArc]) if (t !== LIVE) { tMin = Math.min(tMin, t); tMax = Math.max(tMax, t); }
+      }
+      G.tMin = Number.isFinite(tMin) ? tMin : 0;
+      G.tMax = Number.isFinite(tMax) && tMax > G.tMin ? tMax : G.tMin + 86400000;
+      const counted = (key) => { const c = new Map(); for (const n of G.nodes) c.set(n[key], (c.get(n[key]) || 0) + 1); return c; };
+      G.counts = { project: counted("project"), type: counted("type") };
+      G.keys.project = [...G.counts.project.keys()].sort((a, b) => G.counts.project.get(b) - G.counts.project.get(a) || a.localeCompare(b));
+      const rank = (t) => (TYPE_ORDER.includes(t) ? TYPE_ORDER.indexOf(t) : 99);
+      G.keys.type = [...G.counts.type.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+      for (const k of ["project", "type"]) G.slot[k] = new Map(G.keys[k].map((v, i) => [v, i < 8 ? i : -1]));
+      for (const s of [...G.solo, ...G.hidden]) if (!G.counts[G.colorBy].has(s)) { G.solo.delete(s); G.hidden.delete(s); }
+      // soft clustering: each project gets an anchor on a sunflower spiral, the biggest one in the middle
+      const radius = (c) => 22 * Math.sqrt(c) + 24;
+      const meanR = G.keys.project.reduce((a, p) => a + radius(G.counts.project.get(p)), 0) / Math.max(1, G.keys.project.length);
+      G.anchors = new Map(G.keys.project.map((p, i) => {
+        const d = i === 0 ? 0 : 2.3 * meanR * Math.sqrt(i), th = i * 2.39996 + 0.6;
+        return [p, { x: d * Math.cos(th), y: d * Math.sin(th), r: radius(G.counts.project.get(p)) }];
+      }));
+      for (const n of G.nodes) if (!n.placed) {
+        const an = G.anchors.get(n.project);
+        const th = hash(n.id) * Math.PI * 2, rr = Math.sqrt(hash(n.id + "r")) * an.r;
+        n.x = an.x + rr * Math.cos(th); n.y = an.y + rr * Math.sin(th); n.placed = true;
+      }
+      if (G.focus) G.focus = G.byId.get(G.focus.id) || null;
+      if (G.pendingFocus) { G.focus = G.byId.get(G.pendingFocus) || G.focus; G.pendingFocus = null; }
+      G.loaded = true; G.visDirty = true; G.dirty = true;
+      G.alpha = fresh ? 1 : Math.max(G.alpha, 0.12);
+      if (fresh) G.userMoved = false;
+      renderLegend(); renderToolbar(); renderPanel(); syncReplay();
+    }
+
+    // ------------------------------------------------ visibility + animation state
+    function updateVisibility(now) {
+      let count = 0;
+      for (const n of G.nodes) {
+        const v = passes(n);
+        if (v && !n.vis) {
+          n.born = now;
+          if (G.T !== LIVE || G.playing) {  // replay: a new star appears next to a neighbour that is already there
+            const host = [...n.nb].find((m) => m.vis);
+            if (host) { const th = hash(n.id + "p") * Math.PI * 2; n.x = host.x + 26 * Math.cos(th); n.y = host.y + 26 * Math.sin(th); n.vx = n.vy = 0; }
+          }
+          G.alpha = Math.max(G.alpha, 0.3);
+        }
+        if (!v && n.vis) G.alpha = Math.max(G.alpha, 0.08);
+        n.vis = v;
+        if (v) count++;
+      }
+      if (G.focus && !G.focus.vis && G.T === LIVE) { G.focus = null; renderPanel(); }
+      G.visible = count;
+      const links = G.edges.reduce((a, e) => a + (e.s.vis && e.t.vis ? 1 : 0), 0);
+      const txt = `${plural(count, "memory", "memories")} · ${plural(links, "link")}`;
+      if ($("gCount").textContent !== txt) $("gCount").textContent = txt;
+      renderEmptyState();
+    }
+    function animate(now) {
+      let busy = false;
+      for (const n of G.nodes) {
+        const ta = n.vis ? 1 : 0;
+        if (Math.abs(n.a - ta) > 0.004) { n.a += (ta - n.a) * 0.16; busy = true; } else n.a = ta;
+        const st = statusAt(n, G.T);
+        const td = st === "active" ? 1 : st === "superseded" ? 0.42 : 0.3;
+        if (Math.abs(n.dim - td) > 0.004) { n.dim += (td - n.dim) * 0.08; busy = true; } else n.dim = td;
+        if (now - n.born < 520) busy = true;
+      }
+      if (G.viewTarget) {
+        const v = G.view, t = G.viewTarget;
+        v.x += (t.x - v.x) * 0.14; v.y += (t.y - v.y) * 0.14; v.k += (t.k - v.k) * 0.14;
+        if (Math.abs(t.x - v.x) < 0.5 && Math.abs(t.y - v.y) < 0.5 && Math.abs(t.k - v.k) < 0.002) { Object.assign(v, t); G.viewTarget = null; }
+        busy = true;
+      }
+      return busy;
+    }
+
+    // ------------------------------------------------ physics (repulsion, springs, project clustering, centre gravity)
+    function tick() {
+      const V = G.nodes.filter((n) => n.vis);
+      const a = G.alpha;
+      for (let i = 0; i < V.length; i++) {
+        const p = V[i];
+        for (let j = i + 1; j < V.length; j++) {
+          const q = V[j];
+          let dx = q.x - p.x, dy = q.y - p.y, d2 = dx * dx + dy * dy;
+          if (d2 > 360000) continue;
+          if (d2 < 1) { dx = hash(p.id + q.id) - 0.5; dy = hash(q.id + p.id) - 0.5; d2 = 1; }
+          const f = (-42 - 2 * (p.r + q.r)) * a / Math.max(d2, 30);
+          p.vx += dx * f; p.vy += dy * f; q.vx -= dx * f; q.vy -= dy * f;
+        }
+      }
+      for (const e of G.edges) {
+        const s = e.s, t = e.t;
+        if (!s.vis || !t.vis) continue;
+        const dx = t.x + t.vx - s.x - s.vx, dy = t.y + t.vy - s.y - s.vy, l = Math.hypot(dx, dy) || 1;
+        const rest = (e.kind === "supersedes" ? 46 : 64) + s.r + t.r;
+        const ds = Math.max(1, s.degree), dt = Math.max(1, t.degree);
+        const k = (l - rest) / l * a * (0.9 / Math.min(ds, dt));
+        const b = ds / (ds + dt);
+        t.vx -= dx * k * b; t.vy -= dy * k * b; s.vx += dx * k * (1 - b); s.vy += dy * k * (1 - b);
+      }
+      for (const n of V) {
+        const an = G.anchors.get(n.project);
+        n.vx += (an.x - n.x) * 0.03 * a - n.x * 0.003 * a;
+        n.vy += (an.y - n.y) * 0.03 * a - n.y * 0.003 * a;
+        if (n.fx !== null) { n.x = n.fx; n.y = n.fy; n.vx = n.vy = 0; continue; }
+        n.vx *= 0.6; n.vy *= 0.6; n.x += n.vx; n.y += n.vy;
+      }
+      G.alpha += (G.alphaTarget - G.alpha) * 0.0228;
+    }
+
+    // ------------------------------------------------ view
+    const toWorld = (p) => ({ x: (p.x - G.view.x) / G.view.k, y: (p.y - G.view.y) / G.view.k });
+    function insets() {
+      const wide = G.w > 700;
+      return { l: wide && !$("gLegend").classList.contains("collapsed") ? 280 : 24, r: G.focus && wide ? 410 : 24, t: 80, b: 90 };
+    }
+    function fitTarget() {
+      const pts = G.nodes.filter((n) => n.vis);
+      const list = pts.length ? pts : G.nodes;
+      if (!list.length) return { x: G.w / 2, y: G.h / 2, k: 1 };
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const n of list) { x0 = Math.min(x0, n.x - n.r); y0 = Math.min(y0, n.y - n.r); x1 = Math.max(x1, n.x + n.r); y1 = Math.max(y1, n.y + n.r); }
+      const m = insets(), aw = Math.max(80, G.w - m.l - m.r), ah = Math.max(80, G.h - m.t - m.b);
+      const k = clamp(Math.min(aw / (x1 - x0 + 60), ah / (y1 - y0 + 60)), 0.12, 2.2);
+      return { k, x: m.l + aw / 2 - ((x0 + x1) / 2) * k, y: m.t + ah / 2 - ((y0 + y1) / 2) * k };
+    }
+    function resetView() { G.userMoved = false; G.viewTarget = fitTarget(); G.dirty = true; }
+    function centerOn(n) {
+      const m = insets(), k = Math.max(G.view.k, 1);
+      G.viewTarget = { k, x: m.l + (G.w - m.l - m.r) / 2 - n.x * k, y: m.t + (G.h - m.t - m.b) / 2 - n.y * k };
+      G.userMoved = true;
+    }
+    function resize() {
+      const r = stage.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      G.dpr = window.devicePixelRatio || 1; G.w = r.width; G.h = r.height;
+      canvas.width = Math.round(r.width * G.dpr); canvas.height = Math.round(r.height * G.dpr);
+      if (!G.userMoved) G.viewTarget = fitTarget();
+      G.dirty = true;
+    }
+    new ResizeObserver(resize).observe(stage);
+
+    // ------------------------------------------------ drawing
+    function glowSprite(color) {
+      let s = G.glow.get(color);
+      if (s) return s;
+      s = document.createElement("canvas"); s.width = s.height = 64;
+      const c = s.getContext("2d"), g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, rgba(color, 0.85)); g.addColorStop(0.3, rgba(color, 0.32)); g.addColorStop(1, rgba(color, 0));
+      c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+      G.glow.set(color, s);
+      return s;
+    }
+    function highlight() {
+      if (G.focus && G.focus.vis) return new Set([G.focus, ...G.focus.nb]);  // during a replay it may not exist yet
+      return G.matches;
+    }
+    function draw(now) {
+      const P = pal(), { w, h, dpr } = G, { x: ox, y: oy, k } = G.view;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalAlpha = 1;
+      const bg = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) / 1.6);
+      bg.addColorStop(0, P.bg1); bg.addColorStop(1, P.bg0);
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h);
+      const hi = highlight();
+      const rad = (n) => Math.max(1.8, n.r * k) * (now - n.born < 450 ? Math.max(0.05, easeOutBack((now - n.born) / 450)) : 1);
+      // edges
+      for (const e of G.edges) {
+        const s = e.s, t = e.t, ea = Math.min(s.a, t.a);
+        if (ea < 0.01) continue;
+        const on = !hi || (G.focus ? (s === G.focus || t === G.focus) : hi.has(s) && hi.has(t));
+        const x1 = s.x * k + ox, y1 = s.y * k + oy, x2 = t.x * k + ox, y2 = t.y * k + oy;
+        if (e.kind === "relates") {
+          ctx.globalAlpha = ea * (on ? 1 : 0.08) * Math.min(s.dim, t.dim) ** 0.5;
+          ctx.strokeStyle = hi && on ? P.edgeHi : P.edge; ctx.lineWidth = 1; ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          continue;
+        }
+        // evolution: dashed arrow old -> new, stopping at the new memory's rim
+        const dx = x2 - x1, dy = y2 - y1, l = Math.hypot(dx, dy);
+        if (l < 1) continue;
+        const ux = dx / l, uy = dy / l, rt = rad(t) + 3, tipX = x2 - ux * rt, tipY = y2 - uy * rt, ah = Math.min(9, l / 3);
+        ctx.globalAlpha = ea * (on ? 0.95 : 0.1);
+        ctx.strokeStyle = P.evo; ctx.fillStyle = P.evo; ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(x1 + ux * rad(s), y1 + uy * rad(s)); ctx.lineTo(tipX - ux * ah * 0.8, tipY - uy * ah * 0.8); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.moveTo(tipX, tipY);
+        ctx.lineTo(tipX - ux * ah - uy * ah * 0.55, tipY - uy * ah + ux * ah * 0.55);
+        ctx.lineTo(tipX - ux * ah + uy * ah * 0.55, tipY - uy * ah - ux * ah * 0.55);
+        ctx.closePath(); ctx.fill();
+      }
+      ctx.setLineDash([]);
+      // nodes
+      const labels = [];
+      for (const n of G.nodes) {
+        if (n.a < 0.01) continue;
+        const x = n.x * k + ox, y = n.y * k + oy, r = rad(n);
+        if (x < -60 || y < -60 || x > w + 60 || y > h + 60) continue;
+        const inHi = !hi || hi.has(n), st = statusAt(n, G.T), col = colorOf(n);
+        const al = n.a * n.dim * (inHi ? 1 : 0.1);
+        if (st === "active" && inHi && r > 1.5) {
+          ctx.globalAlpha = n.a * n.dim * P.glow * (n === G.focus || n === G.hover ? 1.4 : 1);
+          ctx.drawImage(glowSprite(col), x - r * 2.7, y - r * 2.7, r * 5.4, r * 5.4);
+        }
+        ctx.globalAlpha = al;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+        if (st === "archived") { ctx.strokeStyle = col; ctx.lineWidth = 1.4; ctx.stroke(); }
+        else {
+          ctx.fillStyle = col; ctx.fill();
+          if (st === "superseded") { ctx.globalAlpha = Math.min(1, al * 1.8); ctx.strokeStyle = P.evo; ctx.lineWidth = 1.2; ctx.setLineDash([2.5, 2.5]); ctx.stroke(); ctx.setLineDash([]); }
+          else { ctx.globalAlpha = al * 0.9; ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.beginPath(); ctx.arc(x - r * 0.28, y - r * 0.28, r * 0.32, 0, Math.PI * 2); ctx.fill(); }
+        }
+        if (n === G.focus || n === G.hover) {
+          ctx.globalAlpha = n.a; ctx.strokeStyle = P.ring; ctx.lineWidth = n === G.focus ? 2 : 1.4;
+          ctx.beginPath(); ctx.arc(x, y, r + 3.5, 0, Math.PI * 2); ctx.stroke();
+        }
+        const show = n === G.hover || n === G.focus || (hi && inHi) || k >= 1.45 || (n.degree >= 4 && k >= 0.8);
+        if (show && inHi && n.a > 0.3) labels.push([n, x, y, r, st]);
+      }
+      // labels last, with a halo so they read over edges and other stars
+      ctx.font = `600 13px ${getComputedStyle(document.body).fontFamily}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "top"; ctx.lineJoin = "round";
+      // greedy collision avoidance: focused/hovered first, then by links; below the star, else above, else skipped
+      const prio = (n) => (n === G.focus || n === G.hover ? 1e6 : 0) + n.degree;
+      labels.sort((p, q) => prio(q[0]) - prio(p[0]));
+      const placed = [];
+      const free = (b) => placed.every((o) => b.x1 < o.x0 || b.x0 > o.x1 || b.y1 < o.y0 || b.y0 > o.y1);
+      for (const [n, x, y, r, st] of labels) {
+        const text = n.title.length > 42 ? n.title.slice(0, 40) + "…" : n.title;
+        const half = ctx.measureText(text).width / 2 + 3;
+        const below = { x0: x - half, x1: x + half, y0: y + r + 4, y1: y + r + 21 };
+        const above = { x0: x - half, x1: x + half, y0: y - r - 21, y1: y - r - 4 };
+        const box = free(below) ? below : free(above) ? above : prio(n) >= 1e6 ? below : null;
+        if (!box) continue;
+        placed.push(box);
+        ctx.globalAlpha = n.a * (st === "active" || n === G.focus || n === G.hover ? 1 : 0.8);
+        ctx.lineWidth = 4; ctx.strokeStyle = P.halo; ctx.strokeText(text, x, box.y0 + 1);
+        ctx.fillStyle = P.text; ctx.fillText(text, x, box.y0 + 1);
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // ------------------------------------------------ main loop (runs only while the Graph tab is visible)
+    function frame(now) {
+      if (!G.running) return;
+      requestAnimationFrame(frame);
+      if (G.playing) advance(now);
+      if (G.visDirty) { updateVisibility(now); G.visDirty = false; }
+      const sim = G.alpha > 0.004 || !!G.drag;
+      if (sim) tick();
+      if (!G.userMoved && (sim || G.playing) && G.loaded) G.viewTarget = fitTarget();
+      const busy = animate(now);
+      if (sim || busy || G.dirty || G.playing) { draw(now); G.dirty = false; }
+    }
+
+    // ------------------------------------------------ growth replay
+    const replayMs = () => clamp(G.nodes.length * 260, 9000, 32000) / G.speed;
+    function advance(now) {
+      const dt = G.lastNow === null ? 0 : Math.min(250, now - G.lastNow);
+      G.lastNow = now;
+      const T = G.T + (G.tMax - G.tMin) * dt / replayMs();
+      if (T >= G.tMax) { G.T = LIVE; setPlaying(false); } else G.T = T;
+      G.visDirty = true; syncReplay();
+    }
+    function setPlaying(on) {
+      if (on && !G.nodes.length) return;
+      if (on && (G.T === LIVE || G.T >= G.tMax)) { G.T = G.tMin; G.visDirty = true; }
+      if (on) { G.userMoved = false; G.alpha = Math.max(G.alpha, 0.3); }  // the camera follows the universe as it grows
+      G.playing = on; G.lastNow = null;
+      $("gPlay").textContent = on ? "Pause" : "Play";
+      $("gPlay").setAttribute("aria-pressed", String(on));
+      syncReplay(); G.dirty = true;
+    }
+    function syncReplay() {
+      const span = G.tMax - G.tMin;
+      const v = G.T === LIVE ? 1000 : Math.round(clamp((G.T - G.tMin) / span, 0, 1) * 999);
+      if (+$("gTime").value !== v) $("gTime").value = String(v);
+      const born = G.T === LIVE ? G.nodes.length : G.nodes.reduce((a, n) => a + (n.t0 <= G.T ? 1 : 0), 0);
+      const when = G.T === LIVE ? "Today" : day(G.T);
+      const w = $("gWhen");
+      const key = `${when}|${born}`;
+      if (w.dataset.key !== key) { w.dataset.key = key; w.replaceChildren(el("b", { text: when }), el("span", { text: ` · ${plural(born, "memory", "memories")}` })); }
+    }
+    $("gPlay").addEventListener("click", () => setPlaying(!G.playing));
+    $("gSpeed").addEventListener("click", () => {
+      G.speed = G.speed === 1 ? 2 : G.speed === 2 ? 4 : 1;
+      $("gSpeed").textContent = `${G.speed}×`;
+    });
+    $("gTime").addEventListener("input", (e) => {
+      if (G.playing) setPlaying(false);
+      const v = +e.target.value;
+      G.T = v >= 1000 ? LIVE : G.tMin + (G.tMax - G.tMin) * v / 999;
+      G.visDirty = true; syncReplay();
+    });
+
+    // ------------------------------------------------ legend, toolbar, panel, empty state
+    function renderLegend() {
+      const by = G.colorBy;
+      $("gLegendTitle").textContent = by === "project" ? "Projects" : "Types";
+      $("gLegendAll").hidden = !(G.solo.size || G.hidden.size);
+      $("gItems").replaceChildren(...G.keys[by].map((k) => {
+        const off = G.solo.size ? !G.solo.has(k) : G.hidden.has(k);
+        const dot = el("span", { class: "ldot" }); dot.style.background = colorOfKey(k);
+        return el("button", {
+          class: `litem${off ? " off" : ""}`, type: "button", "aria-pressed": String(G.solo.has(k)),
+          title: `${k}: click to solo, Ctrl+click to hide`,
+          onclick: (e) => {
+            if (e.ctrlKey || e.metaKey || e.shiftKey) { G.solo.delete(k); G.hidden.has(k) ? G.hidden.delete(k) : G.hidden.add(k); }
+            else if (G.solo.has(k) && G.solo.size === 1) G.solo.clear();
+            else { G.solo = new Set([k]); G.hidden.clear(); }
+            filtersChanged();
+          },
+        }, dot, el("span", { class: "lname", text: k }), el("span", { class: "n", text: String(G.counts[by].get(k)) }));
+      }));
+    }
+    function renderToolbar() {
+      $("gByProject").setAttribute("aria-pressed", String(G.colorBy === "project"));
+      $("gByType").setAttribute("aria-pressed", String(G.colorBy === "type"));
+      $("gShowSup").setAttribute("aria-pressed", String(G.showSup));
+      $("gShowArc").setAttribute("aria-pressed", String(G.showArc));
+      const c = (s) => G.nodes.filter((n) => n.status === s).length;
+      $("gNSup").textContent = String(c("superseded"));
+      $("gNArc").textContent = String(c("archived"));
+    }
+    function filtersChanged() { G.visDirty = true; G.dirty = true; renderLegend(); renderToolbar(); if (!G.userMoved) G.viewTarget = null; }
+    function setColorBy(by) { if (G.colorBy === by) return; G.colorBy = by; G.solo.clear(); G.hidden.clear(); filtersChanged(); renderPanel(); }
+    $("gByProject").addEventListener("click", () => setColorBy("project"));
+    $("gByType").addEventListener("click", () => setColorBy("type"));
+    $("gShowSup").addEventListener("click", () => { G.showSup = !G.showSup; filtersChanged(); });
+    $("gShowArc").addEventListener("click", () => { G.showArc = !G.showArc; filtersChanged(); });
+    $("gLegendAll").addEventListener("click", () => { G.solo.clear(); G.hidden.clear(); filtersChanged(); });
+    $("gLegendToggle").addEventListener("click", () => {
+      const lg = $("gLegend"), collapsed = lg.classList.toggle("collapsed");
+      $("gLegendToggle").textContent = collapsed ? "Show" : "Hide";
+      $("gLegendToggle").setAttribute("aria-expanded", String(!collapsed));
+    });
+    $("gReset").addEventListener("click", resetView);
+    $("gFind").addEventListener("input", (e) => {
+      const words = e.target.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      G.matches = words.length ? new Set(G.nodes.filter((n) => {
+        const hay = `${n.id} ${n.title} ${n.summary} ${n.tags.join(" ")} ${n.project}`.toLowerCase();
+        return words.every((w) => hay.includes(w));
+      })) : null;
+      G.dirty = true;
+    });
+    $("gFind").addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && G.matches) {
+        const first = [...G.matches].filter((n) => n.vis).sort((a, b) => b.degree - a.degree)[0];
+        if (first) { select(first); centerOn(first); }
+      } else if (e.key === "Escape") { e.target.value = ""; G.matches = null; G.dirty = true; }
+    });
+
+    function select(n) {
+      G.focus = n && G.focus === n ? null : n || null;
+      renderPanel(); G.dirty = true;
+    }
+    function renderPanel() {
+      const n = G.focus, panel = $("gPanel");
+      panel.classList.toggle("open", !!n);
+      if (!n) return;
+      const link = (m, note) => {
+        const dot = el("span", { class: "ldot" }); dot.style.background = colorOf(m);
+        return el("button", { class: "glink", type: "button", title: m.id, onclick: () => { select(m); if (m.vis) centerOn(m); } },
+          dot, el("span", { class: "lname", text: m.title }), note ? el("span", { class: "evo", text: note }) : null,
+          m.status !== "active" ? statusBadge(m.status) : null);
+      };
+      const sec = (title, kids) => (kids.length ? el("div", { class: "gsec" }, el("h3", { text: title }), el("div", { class: "glinks" }, kids)) : null);
+      const evo = [...n.pred.map((m) => link(m, "older version")), n.succ ? link(n.succ, "newer version") : null].filter(Boolean);
+      const dot = el("span", { class: "ldot" }); dot.style.background = colorOf(n);
+      panel.replaceChildren(...[
+        el("div", { class: "ghead" }, el("h2", { text: n.title }),
+          el("button", { class: "gbtn gclose", type: "button", "aria-label": "Close (Esc)", title: "Close (Esc)", onclick: () => select(null) }, "✕")),
+        el("div", { class: "badges" }, statusBadge(n.status), badge(n.type, "b-type"), badge(n.project, "b-plain")),
+        el("div", { class: "gdates", text: `Created ${shortDate(n.created)} · updated ${shortDate(n.updated)} · ${plural(n.degree, "link")}` }),
+        n.summary ? el("p", { class: "gsum", text: n.summary }) : null,
+        sec("Decision evolution", evo),
+        sec("Related", n.rel.map((m) => link(m))),
+        n.source_ref.length ? el("div", { class: "gsec" }, el("h3", { text: "Code pointers" }),
+          el("div", { class: "badges" }, n.source_ref.map((s) => el("code", { class: "gchip", text: s })))) : null,
+        el("div", { class: "gactions" },
+          el("button", { class: "gbtn primary", type: "button", onclick: () => go(`#/memory/${n.id}`) }, "Open in Memories"),
+          el("button", { class: "gbtn", type: "button", onclick: () => centerOn(n) }, "Center"),
+          copyButton(() => n.id, "Copy id", "gbtn")),
+      ].filter(Boolean));
+    }
+    function showEmpty(title, text, action) {
+      const box = $("gEmpty");
+      box.hidden = false;
+      box.replaceChildren(el("b", { text: title }), el("p", { text }), action || "");
+    }
+    function renderEmptyState() {
+      const box = $("gEmpty");
+      if (!G.loaded) return;
+      const none = !G.nodes.length;
+      $("gReplay").hidden = none; $("gLegend").hidden = none;
+      if (none) return showEmpty("Your knowledge universe is empty", "Memories appear here as soon as an agent writes one with write_memory.");
+      if (!G.visible && G.T === LIVE && !G.playing) {
+        return showEmpty("Nothing matches these filters", "Every memory is hidden by the legend or the Show toggles.",
+          el("button", { class: "gbtn primary", type: "button", text: "Show everything", onclick: () => {
+            G.solo.clear(); G.hidden.clear(); G.showSup = true; G.showArc = true; filtersChanged(); resetView();
+          } }));
+      }
+      box.hidden = true;
+    }
+
+    // ------------------------------------------------ pointer input: drag nodes, pan, zoom, hover, click
+    const pt = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    function hit(p) {
+      let best = null, bestD = Infinity;
+      for (const n of G.nodes) {
+        if (!n.vis || n.a < 0.5) continue;
+        const d = Math.hypot(n.x * G.view.k + G.view.x - p.x, n.y * G.view.k + G.view.y - p.y);
+        if (d <= Math.max(n.r * G.view.k + 4, 9) && d < bestD) { best = n; bestD = d; }
+      }
+      return best;
+    }
+    canvas.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      canvas.setPointerCapture(e.pointerId);
+      const p = pt(e), n = hit(p);
+      G.press = { x: p.x, y: p.y, node: n, moved: false, vx: G.view.x, vy: G.view.y };
+      if (n) { G.drag = n; n.fx = n.x; n.fy = n.y; G.alphaTarget = 0.2; G.alpha = Math.max(G.alpha, 0.2); }
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      const p = pt(e), pr = G.press;
+      if (pr) {
+        if (!pr.moved && Math.hypot(p.x - pr.x, p.y - pr.y) > 4) { pr.moved = true; if (!pr.node) canvas.classList.add("panning"); }
+        if (!pr.moved) return;
+        if (G.drag) { const wpt = toWorld(p); G.drag.fx = wpt.x; G.drag.fy = wpt.y; }
+        else { G.view.x = pr.vx + p.x - pr.x; G.view.y = pr.vy + p.y - pr.y; G.userMoved = true; G.viewTarget = null; }
+        G.dirty = true;
+        return;
+      }
+      const h = hit(p);
+      if (h !== G.hover) { G.hover = h; canvas.style.cursor = h ? "pointer" : ""; canvas.title = h ? `${h.title} (${h.project})` : ""; G.dirty = true; }
+    });
+    function release() {
+      const pr = G.press;
+      if (!pr) return;
+      if (!pr.moved) select(pr.node);
+      if (G.drag) { G.drag.fx = G.drag.fy = null; G.drag = null; G.alphaTarget = 0; }
+      G.press = null; canvas.classList.remove("panning");
+    }
+    canvas.addEventListener("pointerup", release);
+    canvas.addEventListener("pointercancel", release);
+    canvas.addEventListener("pointerleave", () => { if (!G.press && G.hover) { G.hover = null; G.dirty = true; } });
+    canvas.addEventListener("dblclick", (e) => { const n = hit(pt(e)); if (n) go(`#/memory/${n.id}`); });
+    canvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const p = pt(e), v = G.viewTarget || G.view, k2 = clamp(v.k * Math.exp(-e.deltaY * 0.0016), 0.08, 8);
+      G.viewTarget = null;
+      G.view = { k: k2, x: p.x - (p.x - G.view.x) * (k2 / G.view.k), y: p.y - (p.y - G.view.y) * (k2 / G.view.k) };
+      G.userMoved = true; G.dirty = true;
+    }, { passive: false });
+
+    // ------------------------------------------------ public
+    return {
+      enter(focusId) {
+        if (!G.running) { G.running = true; requestAnimationFrame(frame); }
+        resize();
+        if (focusId) { const n = G.byId.get(focusId); if (n) { G.focus = n; renderPanel(); centerOn(n); } else G.pendingFocus = focusId; }
+        load().then(() => { if (focusId && G.focus) centerOn(G.focus); });
+      },
+      leave() { G.running = false; if (G.playing) setPlaying(false); },
+      theme() {
+        G.theme = storedTheme() === "light" ? "light" : "dark";
+        stage.dataset.g = G.theme; G.glow.clear(); G.dirty = true;
+        if (G.loaded) { renderLegend(); renderPanel(); }
+      },
+      key(e) {  // returns true when the graph handled the key
+        if (e.key === "Escape") { if (G.focus) select(null); else if (G.matches) { $("gFind").value = ""; G.matches = null; G.dirty = true; } return true; }
+        if (e.key === " " && e.target.closest("button")) return false;
+        if (e.key === " ") { e.preventDefault(); setPlaying(!G.playing); return true; }
+        if (e.key === "/") { e.preventDefault(); $("gFind").focus(); return true; }
+        if (e.key.toLowerCase() === "r" && !e.ctrlKey && !e.metaKey && !e.altKey) { resetView(); return true; }
+        return false;
+      },
+    };
+  })();
+  themeHook = Graph.theme;
+  Graph.theme();
+
   // ---------------------------------------------------------------- routing
   function go(hash) { if (location.hash !== hash) location.hash = hash; else route(); }
   function setView(view) {
+    if (state.view === "graph" && view !== "graph") Graph.leave();
     state.view = view;
-    $("viewMemories").hidden = view !== "memories"; $("viewUsage").hidden = view !== "usage";
+    $("viewMemories").hidden = view !== "memories"; $("viewUsage").hidden = view !== "usage"; $("viewGraph").hidden = view !== "graph";
+    document.body.classList.toggle("graph-view", view === "graph");
     $("tabMem").setAttribute("aria-selected", String(view === "memories"));
     $("tabUse").setAttribute("aria-selected", String(view === "usage"));
+    $("tabGraph").setAttribute("aria-selected", String(view === "graph"));
   }
   function route() {
     const h = location.hash;
     if (h === "#/usage") { setView("usage"); renderUsage(); return; }
+    const gm = h.match(/^#\/graph(?:\/([a-z]+_[0-9a-f]{6}))?$/);
+    if (gm) { setView("graph"); Graph.enter(gm[1]); return; }
     setView("memories");
     const m = h.match(/^#\/memory\/([a-z]+_[0-9a-f]{6})$/);
     state.selected = m ? m[1] : null;
@@ -495,10 +1193,13 @@ tr:last-child td { border-bottom: 0; }
     render();
     renderDetail();
   }
-  document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => go(t.dataset.view === "usage" ? "#/usage" : (state.selected ? `#/memory/${state.selected}` : "#/"))));
+  const TAB_HASH = { usage: "#/usage", graph: "#/graph" };
+  document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () =>
+    go(TAB_HASH[t.dataset.view] || (state.selected ? `#/memory/${state.selected}` : "#/"))));
   window.addEventListener("hashchange", route);
   document.addEventListener("keydown", (e) => {
     if (e.target.matches("input, select, textarea")) { if (e.key === "Escape") e.target.blur(); return; }
+    if (state.view === "graph" && !e.ctrlKey && !e.metaKey && !e.altKey && Graph.key(e)) return;
     if (e.key === "/") { e.preventDefault(); go(state.selected ? `#/memory/${state.selected}` : "#/"); $("q").focus(); }
     else if (e.key.toLowerCase() === "t" && !e.ctrlKey && !e.metaKey && !e.altKey) toggleTheme();
     else if (e.key === "Escape" && state.selected) go("#/");

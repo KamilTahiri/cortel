@@ -31,7 +31,7 @@ py -3.13 -m venv .venv
 | `python -m second_brain stats` | MCP tool usage from `usage.jsonl`: calls, errors, average latency and estimated tokens per tool, plus empty and repeated searches and not-found `read_memory` ids (`--json` for raw output, `--index` to add node/edge counts) |
 | `python -m second_brain search "query"` | run `search_index` from the terminal |
 | `python -m second_brain doctor [--repo PATH] [--project NAME] [--fix] [--json]` | read-only health check, exit code 1 on issues (see below) |
-| `python -m second_brain ui [--port 8765] [--no-browser]` | local read-only web dashboard (see below) |
+| `python -m second_brain ui [--port 8765] [--no-browser]` | local read-only web dashboard with Graph view and growth replay (see below) |
 | `python -m second_brain ingest <file\|folder\|url> ... --project NAME [--title T]` | add reference documents to the library (see below) |
 | `python -m second_brain ingest-list [--project NAME] [--json]` | list library documents |
 | `python -m second_brain ingest-remove <doc_id> ...` | remove library documents (folder + index rows) |
@@ -189,8 +189,30 @@ read the full Markdown, `source_ref` and clickable `relates_to` / supersedes / s
 and see per-tool usage stats. Light and dark themes (`T`), `/` focuses search. It answers GET only, rejects
 requests for any other host name (DNS-rebinding guard) and sends a strict Content-Security-Policy.
 
+### Graph: the knowledge universe
+
+The **Graph** tab (`#/graph`) draws the whole vault as a force-directed "constellation" on an HTML5 canvas (no
+libraries): memories are stars sized by their number of links, softly clustered by project, with drag, pan, wheel
+zoom and **Reset view** (`R`). It shows what a plain folder of notes can't:
+
+- **Color by** project (default) or type; the legend solos a project or type on click and hides it on Ctrl+click.
+- **Lifecycles:** active memories glow; superseded ones are dimmed with a dashed rim and a **dashed arrow to the
+  memory that replaced them**; archived ones are hidden until **Show archived** (superseded ones toggle too).
+- **Click to focus:** the rest of the universe dims to the memory's direct neighbourhood (`relates_to`,
+  supersedes, superseded-by) and a side panel shows its summary, status, code pointers and evolution, with
+  **Open in Memories** (double-click a star does the same). Memories link back with **Show in graph**.
+  **Find** (`/`) highlights matches; Enter focuses the best one.
+- **Growth Replay:** **Play** (`Space`) replays the vault from its first `created` date to today at 1x/2x/4x:
+  stars pop in next to their neighbours, links connect, and decisions dim the moment their replacement appears.
+  The timeline scrubber shows the vault as it was on any date.
+
+The stage is dark by default and follows the theme switch once you pick light. `/api/graph` serves the nodes and
+edges: undirected `relates_to` links are deduplicated, evolution edges point old -> new whichever side recorded
+them, and links to missing ids are counted (`dangling`) rather than drawn. It stays smooth with hundreds of
+memories (checked at 600+).
+
 The vault also opens as an Obsidian vault as-is (frontmatter shows as properties, unknown keys survive rewrites).
-Links stay id-based rather than `[[wikilinks]]`, so Obsidian's graph won't draw them; use the UI for link browsing.
+Links stay id-based rather than `[[wikilinks]]`, so Obsidian's graph won't draw them; use the UI's Graph tab instead.
 
 ## Capture hook (opt-in)
 
