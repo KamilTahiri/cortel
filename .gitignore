@@ -13,3 +13,5 @@ build/
 library/
 # local UI screenshots of the real vault: never committed
 screenshots/
+demo.db
+demo.db-*

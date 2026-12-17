@@ -1,5 +1,5 @@
-from second_brain.brain import Brain
-from second_brain.cli import rebuild
+from engram.brain import Brain
+from engram.cli import rebuild
 
 
 def _snapshot(brain):
@@ -16,9 +16,9 @@ def _snapshot(brain):
 
 def test_delete_db_and_rebuild_restores_everything(settings, embedder):
     brain = Brain(settings, embedder=embedder)
-    a = brain.write_memory("Cache metadata in memory", "decision", "polyforge",
+    a = brain.write_memory("Cache metadata in memory", "decision", "starling",
                            "In-process dict cache.", "Body A", tags=["caching"])
-    b = brain.write_memory("Retry uploads", "workflow", "polyforge", "Backoff on ERR_42.",
+    b = brain.write_memory("Retry uploads", "workflow", "starling", "Backoff on ERR_42.",
                            "Body B", tags=["s3"], relates_to=[a["id"]])
     brain.supersede_memory(a["id"], "Use SQLite FTS5 for metadata", "SQLite instead of a dict.",
                            "Body C", tags=["sqlite", "caching"], relates_to=[b["id"]])
@@ -46,8 +46,8 @@ def test_cli_rebuild_command(settings, embedder, monkeypatch, capsys):
     brain = Brain(settings, embedder=embedder)
     brain.write_memory("Only memory", "note", "p", "s", "b")
     brain.close()
-    monkeypatch.setenv("SECOND_BRAIN_EMBEDDER", "hash")
-    from second_brain.cli import main
+    monkeypatch.setenv("ENGRAM_EMBEDDER", "hash")
+    from engram.cli import main
 
     assert main(["--vault", str(settings.vault_dir), "--db", str(settings.db_path), "rebuild"]) == 0
     assert '"nodes": 1' in capsys.readouterr().out

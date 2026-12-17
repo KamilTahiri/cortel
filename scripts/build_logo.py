@@ -1,18 +1,18 @@
-"""Build the Second Brain logo assets from the source artwork.
+"""Build the Engram logo assets from the source artwork.
 
     python scripts/build_logo.py [source-image]
 
 With a source image (PNG/WebP with alpha), it is cleaned into the master
-``assets/brain-mark.png``: only the pink mark is kept (faint grey noise and
+``src/engram/assets/brain-mark.png``: only the pink mark is kept (faint grey noise and
 specks are dropped), every pixel gets the mark's single pink so no grey or
 white fringe can show on dark backgrounds, and the mark is trimmed and
 centred on a transparent square with 7% padding. Without an argument the
 existing master is reused.
 
 It then embeds small PNG renditions (header at 1x/2x/3x, favicon) into
-``src/second_brain/ui.html`` between the ``logo:`` markers, so the page stays
+``src/engram/ui.html`` between the ``logo:`` markers, so the page stays
 one self-contained file, and writes the multi-resolution Windows icon
-``assets/brain-mark.ico`` (16-256 px) for the desktop app and its shortcuts. Needs Pillow (a dev-time tool; the dashboard itself
+``src/engram/assets/brain-mark.ico`` (16-256 px) for the desktop app and its shortcuts. Needs Pillow (a dev-time tool; the dashboard itself
 does not import it).
 """
 from __future__ import annotations
@@ -26,9 +26,9 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
-MASTER = ROOT / "assets" / "brain-mark.png"
-ICO = ROOT / "assets" / "brain-mark.ico"
-PAGE = ROOT / "src" / "second_brain" / "ui.html"
+MASTER = ROOT / "src" / "engram" / "assets" / "brain-mark.png"
+ICO = ROOT / "src" / "engram" / "assets" / "brain-mark.ico"
+PAGE = ROOT / "src" / "engram" / "ui.html"
 PINK = (238, 150, 174)  # the artwork's solid colour (#EE96AE), measured from the source
 MASTER_SIZE, PADDING = 2048, 0.07
 HEADER_PX = 28

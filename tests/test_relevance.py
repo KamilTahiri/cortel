@@ -7,8 +7,8 @@ thresholds in embeddings.RELEVANCE."""
 
 import pytest
 
-from second_brain.config import DEFAULT_MODEL
-from second_brain.embeddings import FastEmbedEmbedder, HashEmbedder
+from engram.config import DEFAULT_MODEL
+from engram.embeddings import FastEmbedEmbedder, HashEmbedder
 
 DOCS = {
     # English
@@ -105,7 +105,7 @@ KNOWN_MISSES = [
 def corpus(brain):
     ids = {}
     for key, (title, mtype, summary, tags) in DOCS.items():
-        source_ref = ["src/second_brain/database.py"] if key == "lock" else None
+        source_ref = ["src/engram/database.py"] if key == "lock" else None
         ids[key] = brain.write_memory(title, mtype, "P", summary, "Body.", tags=tags, source_ref=source_ref)["id"]
     return ids
 
@@ -156,14 +156,14 @@ def test_exact_error_code_ranks_first_among_semantic_competitors(brain, corpus):
 
 
 def test_file_path_ranks_first(brain, corpus):
-    for query in ("src/second_brain/database.py", "retry logic in src/second_brain/database.py"):
+    for query in ("src/engram/database.py", "retry logic in src/engram/database.py"):
         assert brain.search_index(query)[0]["id"] == corpus["lock"], query
 
 
 def test_identifier_boost_needs_all_identifiers(brain, corpus):
     # No memory contains both identifiers: normal ranking applies, nothing is forced first,
     # and each memory holding one of them survives the keyword-coverage gate.
-    res = brain.search_index("ERR_ASSET_0x7F src/second_brain/database.py")
+    res = brain.search_index("ERR_ASSET_0x7F src/engram/database.py")
     assert {corpus["oom"], corpus["lock"]} <= {r["id"] for r in res[:2]}
 
 
@@ -177,7 +177,7 @@ def test_keyword_hits_on_long_queries_need_half_the_words(brain, corpus, real_mo
 
 
 def test_hash_embedder_floor_drops_unrelated(settings):
-    from second_brain.brain import Brain
+    from engram.brain import Brain
 
     b = Brain(settings, embedder=HashEmbedder())
     try:

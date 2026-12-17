@@ -1,61 +1,140 @@
-# Second Brain — local-first MCP memory for coding agents
+<p align="center">
+  <img src="src/engram/assets/brain-mark.png" width="112" alt="Engram logo">
+</p>
 
-A deterministic, token-efficient memory system for AI coding agents (Claude, Codex, Gemini),
-exposed as an MCP server over stdio. Zero LLM calls, zero API keys. English, Dutch and mixed-language
-memories and queries work out of the box.
+<h1 align="center">Engram</h1>
+
+<p align="center"><b>Local, token-lean memory &amp; decision-graph MCP server + desktop app for AI coding agents.</b></p>
+
+<p align="center">
+  <img src="assets/demo.gif" width="960" alt="Engram's Graph view replaying a vault's growth, then focusing a decision and its evolution">
+</p>
+
+Engram gives Claude Code, Codex, Gemini CLI or any MCP client a long-term memory for *why* things are the way
+they are: decisions and the alternatives you rejected, non-obvious root causes, tooling gotchas. Memories are
+plain Markdown files you own; the agent finds them with a few hundred tokens instead of re-reading your repo.
+
+## Why Engram
+
+- **Deterministic, no background LLM.** SQLite + FTS5/BM25 + a small local embedding model (ONNX via fastembed,
+  multilingual), fused with RRF. Zero LLM calls, zero API keys, nothing leaves your machine.
+- **Token-lean progressive retrieval.** `search_index` returns one-line summaries, `traverse_graph` follows links,
+  `read_memory` fetches only the bodies you need. Nonsense queries return `[]` instead of noise.
+- **Explicit lifecycles.** Decisions are never silently overwritten: `supersede_memory` links the new version to
+  the old (`supersedes`), `archive_memory` retires dead ends with a reason. Default searches only see what is
+  current; history is one flag away.
+- **Markdown is the source of truth.** One file per memory (`vault/<project>/<id>_<slug>.md`), links by id, so
+  moving files never breaks anything. The SQLite index is derived and rebuilt at any time; the vault opens in
+  Obsidian as-is.
+- **See your project's memory.** A read-only dashboard with an interactive constellation **Graph**, **Growth
+  Replay** of how the knowledge (and each decision) evolved, a Markdown reader and per-tool usage stats; as a
+  native **WebView2 desktop app** on Windows or in any browser.
+- **Health checks built in.** `engram doctor` finds broken links, stale index rows and code pointers
+  (`source_ref`) that no longer exist in your repo.
+
+<p align="center">
+  <img src="assets/screenshot-graph.png" width="49%" alt="Graph view, Obsidian Rose dark theme">
+  <img src="assets/screenshot-memories.png" width="49%" alt="Memories view, Soft Cortex light theme">
+</p>
+
+## Quickstart
+
+Engram needs Python 3.13+. Install it as a tool, straight from GitHub (it is not on PyPI; the `engram` name
+there belongs to another project):
+
+```powershell
+uv tool install "engram[desktop] @ git+https://github.com/KamilTahiri/engram"
+# or
+pipx install "engram[desktop] @ git+https://github.com/KamilTahiri/engram"
+```
+
+Leave out `[desktop]` if you only want the MCP server and the browser dashboard (`engram ui`). The first search
+downloads the embedding model (~250 MB, once).
+
+**Add it to Claude Code** (available in every project):
+
+```powershell
+claude mcp add --scope user engram -- engram serve
+```
+
+Any other MCP client: run `engram serve` over stdio, for example
+
+```json
+{ "mcpServers": { "engram": { "command": "engram", "args": ["serve"] } } }
+```
+
+**Look at it:**
+
+```powershell
+engram app                 # native window (Windows, Edge WebView2)
+engram install-shortcut    # Start Menu + Desktop shortcuts for the app
+engram ui                  # the same dashboard in your browser, any OS
+engram doctor              # health check of the vault and index
+```
+
+Your memories live in `%LOCALAPPDATA%\Engram\vault` on Windows and `~/.local/share/engram/vault` elsewhere
+(`ENGRAM_HOME`, `ENGRAM_VAULT` and `ENGRAM_DB` move them; see Configuration).
+
+**Try the demo vault** (40 fictional memories across four made-up projects) from a clone of this repository:
+
+```powershell
+engram --vault demo_vault --db demo.db app
+```
+
+### How agents should use it
+
+The server sends its own usage rules to the client. In short: search before writing; save only lasting *why*
+knowledge the repo doesn't already record; one atomic memory per decision, linked with `relates_to`; when a
+decision changes, `supersede_memory` instead of writing a second one; always pass `source_ref` (file paths,
+`file:line`, commit SHAs) so stale memories are easy to spot. Putting the same few lines in your `CLAUDE.md` /
+`AGENTS.md` makes agents follow them reliably.
+
+## How it works
 
 - **Source of truth:** atomic Markdown files with YAML frontmatter in `vault/<project>/<id>_<slug>.md`.
 - **Derived index:** `memory.db` (SQLite): `nodes`, `edges`, `nodes_fts` (FTS5/BM25), `nodes_vec`
-  (sqlite-vec cosine, numpy fallback), `parse_errors`. `rebuild` refills it from the vault at any time.
-- **Links by ID** (`dec_8f9a2b`), never by path — moving/renaming files never breaks the graph.
+  (sqlite-vec cosine, numpy fallback), `parse_errors`. `engram rebuild` refills it from the vault at any time.
+- **Links by ID** (`dec_8f9a2b`), never by path: moving or renaming files never breaks the graph.
 - **Explicit lifecycle:** `active | superseded | archived`; searches return only `active` by default.
 - **Progressive retrieval:** `search_index` → `traverse_graph` → `read_memory`.
 - **Reference library (separate layer):** PDFs, web pages, Markdown and text files ingested into `library/`
   and searched only with `search_library`; they never appear in `search_index`.
 
-## Setup (Windows)
-
-```powershell
-py -3.13 -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
-.venv\Scripts\python -m second_brain rebuild     # first run downloads the embedding model (~250 MB) to .models\
-```
-
 ## CLI
 
 | Command | What it does |
 |---|---|
-| `python -m second_brain serve` | MCP server over stdio (default command); starts the file watcher and an initial sync |
-| `python -m second_brain rebuild` | clear and refill every index table from the vault in one transaction, inside the existing `memory.db` (works while MCP servers have it open; only an unreadable file is recreated) |
-| `python -m second_brain sync` | incremental reconcile (hash-based; only changed files are re-parsed/re-embedded) |
-| `python -m second_brain stats` | MCP tool usage from `usage.jsonl`: calls, errors, average latency and estimated tokens per tool, plus empty and repeated searches and not-found `read_memory` ids (`--json` for raw output, `--index` to add node/edge counts) |
-| `python -m second_brain search "query"` | run `search_index` from the terminal |
-| `python -m second_brain doctor [--repo PATH] [--project NAME] [--fix] [--json]` | read-only health check, exit code 1 on issues (see below) |
-| `python -m second_brain ui [--port 8765] [--no-browser]` | local read-only web dashboard with Graph view and growth replay (see below) |
-| `python -m second_brain app [--debug]` | the same dashboard as a native Windows desktop app (Edge WebView2; needs the `[desktop]` extra, see below) |
-| `python -m second_brain install-shortcut [--desktop] [--start-menu]` | Windows shortcut(s) that open `app` without a console window (default: both) |
-| `python -m second_brain ingest <file\|folder\|url> ... --project NAME [--title T]` | add reference documents to the library (see below) |
-| `python -m second_brain ingest-list [--project NAME] [--json]` | list library documents |
-| `python -m second_brain ingest-remove <doc_id> ...` | remove library documents (folder + index rows) |
-| `python -m second_brain search "query" --library` | run `search_library` from the terminal |
-| `python -m second_brain hook-stop` | opt-in Claude Code `Stop` hook (see below) |
+| `engram serve` | MCP server over stdio (default command); starts the file watcher and an initial sync |
+| `engram rebuild` | clear and refill every index table from the vault in one transaction, inside the existing `memory.db` (works while MCP servers have it open; only an unreadable file is recreated) |
+| `engram sync` | incremental reconcile (hash-based; only changed files are re-parsed/re-embedded) |
+| `engram stats` | MCP tool usage from `usage.jsonl`: calls, errors, average latency and estimated tokens per tool, plus empty and repeated searches and not-found `read_memory` ids (`--json` for raw output, `--index` to add node/edge counts) |
+| `engram search "query"` | run `search_index` from the terminal |
+| `engram doctor [--repo PATH] [--project NAME] [--fix] [--json]` | read-only health check, exit code 1 on issues (see below) |
+| `engram ui [--port 8765] [--no-browser]` | local read-only web dashboard with Graph view and growth replay (see below) |
+| `engram app [--debug]` | the same dashboard as a native Windows desktop app (Edge WebView2; needs the `[desktop]` extra, see below) |
+| `engram install-shortcut [--desktop] [--start-menu]` | Windows shortcut(s) that open `app` without a console window (default: both) |
+| `engram ingest <file\|folder\|url> ... --project NAME [--title T]` | add reference documents to the library (see below) |
+| `engram ingest-list [--project NAME] [--json]` | list library documents |
+| `engram ingest-remove <doc_id> ...` | remove library documents (folder + index rows) |
+| `engram search "query" --library` | run `search_library` from the terminal |
+| `engram hook-stop` | opt-in Claude Code `Stop` hook (see below) |
 
 ## Configuration (environment variables)
 
 | Variable | Default |
 |---|---|
-| `SECOND_BRAIN_HOME` | project root |
-| `SECOND_BRAIN_VAULT` | `$HOME/vault` |
-| `SECOND_BRAIN_DB` | `$HOME/memory.db` |
-| `SECOND_BRAIN_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |
-| `SECOND_BRAIN_MODELS` | `$HOME/.models` (model cache; kept out of `%TEMP%` so Windows cleanup doesn't delete it) |
-| `SECOND_BRAIN_LIBRARY` | `$HOME/library` (ingested reference documents) |
-| `SECOND_BRAIN_EMBEDDER` | `fastembed` (or `hash`: lexical-only offline fallback, no model download) |
-| `SECOND_BRAIN_VECTOR_BACKEND` | auto (`numpy` forces the fallback instead of sqlite-vec) |
-| `SECOND_BRAIN_MIN_SIMILARITY` | per model (`0.34` for MiniLM, `0.60` for bge-small): cosine floor for vector-only search hits |
+| `ENGRAM_HOME` | the checkout when run from source, else `%LOCALAPPDATA%\Engram` (Windows) or `$XDG_DATA_HOME/engram` (default `~/.local/share/engram`) |
+| `ENGRAM_VAULT` | `$HOME/vault` |
+| `ENGRAM_DB` | `$HOME/memory.db` |
+| `ENGRAM_MODEL` | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` |
+| `ENGRAM_MODELS` | `$HOME/.models` (model cache; kept out of `%TEMP%` so Windows cleanup doesn't delete it) |
+| `ENGRAM_LIBRARY` | `$HOME/library` (ingested reference documents) |
+| `ENGRAM_EMBEDDER` | `fastembed` (or `hash`: lexical-only offline fallback, no model download) |
+| `ENGRAM_VECTOR_BACKEND` | auto (`numpy` forces the fallback instead of sqlite-vec) |
+| `ENGRAM_MIN_SIMILARITY` | per model (`0.34` for MiniLM, `0.60` for bge-small): cosine floor for vector-only search hits |
 
 Changing the model or backend is detected on startup (or by `rebuild`) and all vectors are recomputed.
-Restart every running second-brain MCP server after switching models: an old server still embedding with the
+Restart every running Engram MCP server after switching models: an old server still embedding with the
 previous model would keep fighting over the vector table.
 
 ### Embedding model (multilingual)
@@ -165,7 +244,7 @@ knowledge, so they live in a strictly separate layer:
 
 ## Doctor
 
-`python -m second_brain doctor` opens `memory.db` read-only, never loads the embedding model and exits 1 when it finds:
+`engram doctor` opens `memory.db` read-only, never loads the embedding model and exits 1 when it finds:
 unparseable files, non-canonical `status`/`type` case, duplicate ids, dangling links, links to superseded memories
 (with the successor), broken supersede chains, index drift (unindexed, changed or vanished files) and FTS/vector row
 count mismatches. `--repo PATH` also checks the `source_ref` paths (`file`, `file:line`, `file#L3-L9`) and commit SHAs of
@@ -184,34 +263,34 @@ session's first search no longer pays the multi-second model load and the `initi
 
 ## Web UI
 
-`python -m second_brain ui` serves a read-only dashboard on `http://127.0.0.1:8765/` (a free port if that one is
+`engram ui` serves a read-only dashboard on `http://127.0.0.1:8765/` (a free port if that one is
 taken) and opens it in the browser. Standard library only, decoupled from the MCP server: it reads the Markdown
 vault and `usage.jsonl` directly, loads no model and never writes. Filter by status, type and project, search,
 read each body rendered as Markdown (headings, lists, bold/italic, inline code, fenced code blocks, quotes; built
 from DOM nodes, so HTML inside a memory shows as text and never runs), `source_ref` and clickable `relates_to` /
 supersedes / superseded-by / linked-from links, and see per-tool usage stats with proportion bars. Two themes cover
 every tab, the graph included: "Soft Cortex" (light, blush pink) and "Obsidian Rose" (dark), switched with `T` or the
-top-bar button; the logo master is `assets/brain-mark.png` (2048 px, transparent), and `python scripts/build_logo.py [source]` cleans a new source image into it, re-embeds the header and favicon renditions and writes the Windows icon `assets/brain-mark.ico` (16-256 px, small sizes with thickened lines; needs Pillow); `/` focuses search. It answers GET only, rejects
+top-bar button; the logo master is `src/engram/assets/brain-mark.png` (2048 px, transparent), and `python scripts/build_logo.py [source]` cleans a new source image into it, re-embeds the header and favicon renditions and writes the Windows icon `src/engram/assets/brain-mark.ico` (16-256 px, small sizes with thickened lines; needs Pillow); `/` focuses search. It answers GET only, rejects
 requests for any other host name (DNS-rebinding guard) and sends a strict Content-Security-Policy.
 
 ### Desktop app (Windows)
 
 ```powershell
 .venv\Scripts\python -m pip install -e ".[desktop]"     # pywebview; optional, the MCP server never needs it
-.venv\Scripts\python -m second_brain install-shortcut   # Start Menu + Desktop "Second Brain" shortcuts
+.venv\Scripts\engram install-shortcut   # Start Menu + Desktop "Engram" shortcuts
 ```
 
-Start *Second Brain* from the Start Menu, the Desktop or a pinned taskbar icon: the shortcut runs the venv's
-`pythonw.exe -m second_brain app`, so no console window opens. (`python -m second_brain app` from a terminal works
+Start *Engram* from the Start Menu, the Desktop or a pinned taskbar icon: the shortcut runs the installed
+environment's `pythonw.exe -m engram app`, so no console window opens. (`engram app` from a terminal works
 too.) The app runs the read-only UI server in-process on `127.0.0.1` with a free port and shows it in an Edge
 WebView2 window (1360×860, minimum 960×640); closing the window stops the server and the process. Details:
 
-- It has its own AppUserModelID (`SecondBrain.Desktop.App`, also stored in the shortcuts) and the brain icon, so
-  the taskbar shows and pins *Second Brain*, not Python. A second launch brings the open window to the front.
+- It has its own AppUserModelID (`Engram.Desktop.App`, also stored in the shortcuts) and the brain icon, so
+  the taskbar shows and pins *Engram*, not Python. A second launch brings the open window to the front.
 - The native title bar follows the page theme (dark for Obsidian Rose, light for Soft Cortex), also when you toggle it.
-- The WebView2 profile lives in `%LOCALAPPDATA%\SecondBrain\WebView2`, outside the repo. The page keeps its theme
+- The WebView2 profile lives in `%LOCALAPPDATA%\Engram\WebView2`, outside the repo. The page keeps its theme
   in `localStorage`, which belongs to one origin, and the port changes every launch. So the app also keeps your
-  explicit theme choice in `%LOCALAPPDATA%\SecondBrain\desktop.json` and passes it to the page as `?theme=`.
+  explicit theme choice in `%LOCALAPPDATA%\Engram\desktop.json` and passes it to the page as `?theme=`.
 - Without pywebview, `app` prints the install command (a message box under `pythonw.exe`) instead of a traceback.
 
 ### Graph: the knowledge universe
@@ -247,7 +326,7 @@ Links stay id-based rather than `[[wikilinks]]`, so Obsidian's graph won't draw 
 
 Agents tend to forget to save at the end of long sessions. `hook-stop` is a Claude Code `Stop` hook that, **at most
 once per session**, asks Claude to save a lasting *why* (or to end silently if nothing qualifies). It stays silent
-unless the session made 25+ tool calls including file edits and saved nothing to second-brain yet, never fires
+unless the session made 25+ tool calls including file edits and saved nothing to Engram yet, never fires
 inside its own continuation, loads no model and scans the transcript in tens of milliseconds. Enable it in
 `~/.claude/settings.json`:
 
@@ -255,19 +334,31 @@ inside its own continuation, loads no model and scans the transcript in tens of 
 {
   "hooks": {
     "Stop": [{ "hooks": [{ "type": "command", "timeout": 10,
-      "command": "\"C:/path/to/Second Brain/.venv/Scripts/python.exe\" -m second_brain hook-stop" }] }]
+      "command": "engram hook-stop" }] }]
   }
 }
 ```
 
 `PreCompact` was considered and rejected: it cannot reach the model before compaction, so it cannot trigger a save.
 
-## Tests
+## Development
 
 ```powershell
+git clone https://github.com/KamilTahiri/engram; cd engram
+py -3.13 -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev,desktop]"
 .venv\Scripts\python -m pytest
 ```
 
+From a checkout, Engram keeps its data in the checkout itself (`vault/`, `memory.db`, `.models/`; all git-ignored).
+`scripts/make_demo_vault.py` regenerates the fictional `demo_vault/` and `scripts/record_demo.py` re-records
+`assets/demo.gif` and the screenshots from it (Playwright for Python + Edge, ffmpeg).
+
 Tests use the real fastembed model when available, else the hash embedder
-(force with `$env:SECOND_BRAIN_TEST_EMBEDDER="hash"`); the semantic-recall and relevance-calibration tests are
+(force with `$env:ENGRAM_TEST_EMBEDDER="hash"`); the semantic-recall and relevance-calibration tests are
 skipped in that case.
+
+
+## License
+
+[MIT](LICENSE) © 2026 Kamil Tahiri

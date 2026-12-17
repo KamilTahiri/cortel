@@ -2,9 +2,9 @@ import shutil
 from pathlib import Path
 
 from conftest import wait_for
-from second_brain.models import Memory
-from second_brain.parser import write_file
-from second_brain.watcher import VaultWatcher
+from engram.models import Memory
+from engram.parser import write_file
+from engram.watcher import VaultWatcher
 
 
 class CountingEmbedder:
@@ -23,9 +23,9 @@ class CountingEmbedder:
 
 
 def _setup(brain):
-    target = brain.write_memory("Retry policy for uploads", "workflow", "polyforge",
+    target = brain.write_memory("Retry policy for uploads", "workflow", "starling",
                                 "Exponential backoff on S3 uploads.", "Retry 5 times.")
-    source = brain.write_memory("Upload pipeline", "architecture", "polyforge",
+    source = brain.write_memory("Upload pipeline", "architecture", "starling",
                                 "Assets go to S3 via a queue.", "Details.", relates_to=[target["id"]])
     return target, source
 
@@ -68,7 +68,7 @@ def test_edit_and_delete_via_watcher(brain):
     path = Path(target["filepath"])
     with VaultWatcher(brain.db, debounce=0.1, delete_grace=0.3):
         mem = Memory(id=target["id"], title="Retry policy for uploads", type="workflow",
-                     project="polyforge", summary="Linear backoff with jitter on uploads.",
+                     project="starling", summary="Linear backoff with jitter on uploads.",
                      body="Changed to jitter. ERR_UPLOAD_TIMEOUT triggers a retry.")
         write_file(path, mem)
         wait_for(lambda: brain.db.get_node(target["id"])["summary"].startswith("Linear"))

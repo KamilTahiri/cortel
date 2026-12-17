@@ -2,10 +2,10 @@
 
 import pytest
 
-from second_brain.brain import Brain
-from second_brain.database import BASELINE_ANCHORS
-from second_brain.embeddings import HashEmbedder
-from second_brain.models import normalize_type
+from engram.brain import Brain
+from engram.database import BASELINE_ANCHORS
+from engram.embeddings import HashEmbedder
+from engram.models import normalize_type
 
 
 def test_bug_alias_saves_as_bugfix(brain):

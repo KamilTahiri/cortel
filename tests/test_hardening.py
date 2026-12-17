@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from second_brain.brain import Brain
-from second_brain.cli import rebuild
-from second_brain.parser import read_raw
+from engram.brain import Brain
+from engram.cli import rebuild
+from engram.parser import read_raw
 
 
 def _ids(results):
@@ -131,7 +131,7 @@ def test_rebuild_in_place_while_another_instance_has_the_db_open(settings, embed
 
 @pytest.mark.parametrize("how", ["startup_sync", "rebuild"])
 def test_switching_models_reembeds_everything(settings, how):
-    from second_brain.embeddings import HashEmbedder
+    from engram.embeddings import HashEmbedder
 
     old = Brain(settings, embedder=HashEmbedder(dim=384))
     ids = [old.write_memory(f"Memory {i}", "note", "p", f"Summary number {i}.", "b")["id"] for i in range(3)]
@@ -216,7 +216,7 @@ def test_search_resolves_and_filters_links(brain):
 
 
 def test_mcp_responses_omit_absolute_filepaths(brain, monkeypatch):
-    from second_brain import server
+    from engram import server
 
     monkeypatch.setattr(server, "_brain", brain)
     created = json.loads(server.write_memory("Compact", "note", "p", "Compact payloads.", "Body."))

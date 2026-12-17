@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from second_brain import cli, server
-from second_brain.usage import logged, summarize, usage_path
+from engram import cli, server
+from engram.usage import logged, summarize, usage_path
 
 
 def test_logged_appends_one_line_per_call(tmp_path):
@@ -44,7 +44,7 @@ def test_server_tools_log_to_usage_jsonl_next_to_db(brain, monkeypatch, capsys):
                                "supersede_memory"}
     assert s["est_tokens"] > 0
 
-    monkeypatch.setenv("SECOND_BRAIN_DB", str(brain.settings.db_path))
+    monkeypatch.setenv("ENGRAM_DB", str(brain.settings.db_path))
     assert cli.main(["stats"]) == 0
     out = capsys.readouterr().out
     assert "search_index" in out and "total" in out and "avg ms" in out

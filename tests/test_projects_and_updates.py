@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from second_brain.parser import read_raw
+from engram.parser import read_raw
 
 
 def _ids(results):
@@ -13,18 +13,18 @@ def _ids(results):
 
 
 @pytest.fixture
-def polyforge(brain):
-    a = brain.write_memory("Stream textures in tiles", "bugfix", "Polyforge",
+def starling(brain):
+    a = brain.write_memory("Stream textures in tiles", "bugfix", "Starling",
                            "Importer streams 8k textures in tiles to avoid OOM.", "Root cause: full buffer.")
-    b = brain.write_memory("Use SQLite FTS5 for asset metadata", "decision", "Polyforge",
+    b = brain.write_memory("Use SQLite FTS5 for asset metadata", "decision", "Starling",
                            "Asset metadata lives in SQLite FTS5.", "Keeps RAM flat.")
     other = brain.write_memory("Texture budget", "note", "webapp", "Textures capped at 2k.", "Body.")
     return a, b, other
 
 
-@pytest.mark.parametrize("spelling", ["Polyforge", "polyforge", "POLYFORGE", "  polyForge  "])
-def test_project_filter_is_case_insensitive(brain, polyforge, spelling):
-    a, b, other = polyforge
+@pytest.mark.parametrize("spelling", ["Starling", "starling", "STARLING", "  starLing  "])
+def test_project_filter_is_case_insensitive(brain, starling, spelling):
+    a, b, other = starling
     res = brain.search_index("textures asset metadata", project=spelling)
     assert isinstance(res, list)
     assert set(_ids(res)) == {a["id"], b["id"]}
@@ -33,24 +33,24 @@ def test_project_filter_is_case_insensitive(brain, polyforge, spelling):
 
 def test_project_filter_matches_all_existing_spellings(brain):
     # A vault that already split one project into two spellings is searched as one project.
-    x = brain.write_memory("Alpha", "note", "Polyforge", "Shared keyword zebra.", "Body.")
-    path = brain.vault_dir / "polyforge_legacy" / "note_abc123_beta.md"
+    x = brain.write_memory("Alpha", "note", "Starling", "Shared keyword zebra.", "Body.")
+    path = brain.vault_dir / "starling_legacy" / "note_abc123_beta.md"
     path.parent.mkdir(parents=True)
-    path.write_text("---\nid: note_abc123\ntitle: Beta\ntype: note\nproject: polyforge\n"
+    path.write_text("---\nid: note_abc123\ntitle: Beta\ntype: note\nproject: starling\n"
                     "summary: Shared keyword zebra.\n---\n\nBody.\n", encoding="utf-8")
     brain.sync()
-    assert set(_ids(brain.search_index("zebra", project="POLYFORGE"))) == {x["id"], "note_abc123"}
+    assert set(_ids(brain.search_index("zebra", project="STARLING"))) == {x["id"], "note_abc123"}
 
 
-def test_write_reuses_existing_project_spelling(brain, polyforge):
-    res = brain.write_memory("Gotcha", "workflow", "polyforge", "Run tests with the venv python.", "Body.")
-    assert res["project"] == "Polyforge"
+def test_write_reuses_existing_project_spelling(brain, starling):
+    res = brain.write_memory("Gotcha", "workflow", "starling", "Run tests with the venv python.", "Body.")
+    assert res["project"] == "Starling"
     meta, _ = read_raw(Path(res["filepath"]))
-    assert meta["project"] == "Polyforge"
-    assert Path(res["filepath"]).parent.name == "Polyforge"
-    assert brain.db.project_counts() == {"Polyforge": 3, "webapp": 1}
+    assert meta["project"] == "Starling"
+    assert Path(res["filepath"]).parent.name == "Starling"
+    assert brain.db.project_counts() == {"Starling": 3, "webapp": 1}
     # Exact spelling: no "project" echo in the result.
-    assert "project" not in brain.write_memory("G2", "note", "Polyforge", "s", "b")
+    assert "project" not in brain.write_memory("G2", "note", "Starling", "s", "b")
 
 
 def test_new_project_keeps_its_spelling(brain):
@@ -59,24 +59,24 @@ def test_new_project_keeps_its_spelling(brain):
     assert brain.db.project_counts() == {"NewThing": 1}
 
 
-def test_unknown_project_returns_hint_instead_of_empty_list(brain, polyforge):
-    res = brain.search_index("textures", project="polyforg")
+def test_unknown_project_returns_hint_instead_of_empty_list(brain, starling):
+    res = brain.search_index("textures", project="starlng")
     assert res["results"] == []
-    assert "No project named 'polyforg' found." in res["hint"]
-    assert "Did you mean 'Polyforge'?" in res["hint"]
-    assert "Available projects: Polyforge, webapp." in res["hint"]
+    assert "No project named 'starlng' found." in res["hint"]
+    assert "Did you mean 'Starling'?" in res["hint"]
+    assert "Available projects: Starling, webapp." in res["hint"]
 
     res = brain.search_index("textures", project="zzz")
     assert res["results"] == [] and "Did you mean" not in res["hint"]
-    assert "Available projects: Polyforge, webapp." in res["hint"]
+    assert "Available projects: Starling, webapp." in res["hint"]
 
 
 def test_unknown_project_hint_on_empty_store(brain):
-    res = brain.search_index("anything", project="Polyforge")
-    assert res == {"results": [], "hint": "No project named 'Polyforge' found: the memory store is empty."}
+    res = brain.search_index("anything", project="Starling")
+    assert res == {"results": [], "hint": "No project named 'Starling' found: the memory store is empty."}
 
 
-def test_known_project_without_hits_is_still_a_plain_list(brain, polyforge):
+def test_known_project_without_hits_is_still_a_plain_list(brain, starling):
     assert isinstance(brain.search_index("qwertyuiop", project="WEBAPP"), list)
     # Superseded-only projects still count as known (history may be requested).
     old = brain.write_memory("Old", "note", "Legacy", "Old way.", "Body.")

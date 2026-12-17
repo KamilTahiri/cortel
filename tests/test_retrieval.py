@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from second_brain.embeddings import HashEmbedder
+from engram.embeddings import HashEmbedder
 
 
 @pytest.fixture
@@ -13,17 +13,17 @@ def corpus(brain):
         "Users sign in once, receive a 15 minute JWT and a rotating refresh token.",
         "Login issues a signed JWT. Refresh tokens rotate on every use.", tags=["auth", "security"])
     m["oom"] = brain.write_memory(
-        "Fix crash ERR_ASSET_0x7F when importing huge textures", "bugfix", "polyforge",
+        "Fix crash ERR_ASSET_0x7F when importing huge textures", "bugfix", "starling",
         "Importer crashed with ERR_ASSET_0x7F on textures above 8k; now streams in tiles.",
         "Root cause: the decoder allocated the full image buffer.", tags=["textures", "importer"],
         relates_to=[])
     m["fts"] = brain.write_memory(
-        "Use SQLite FTS5 for asset metadata", "decision", "polyforge",
+        "Use SQLite FTS5 for asset metadata", "decision", "starling",
         "Asset metadata lives in SQLite FTS5 instead of an in-memory dict.",
         "Keeps RAM flat above 10k assets.", tags=["sqlite", "performance"],
         relates_to=[m["oom"]["id"]])
     m["deploy"] = brain.write_memory(
-        "Release checklist", "workflow", "polyforge",
+        "Release checklist", "workflow", "starling",
         "Tag the release, build installers, smoke-test on a clean VM.",
         "Steps...", tags=["release"], relates_to=[m["fts"]["id"]])
     m["cooking"] = brain.write_memory(
@@ -50,10 +50,10 @@ def test_semantic_match_without_keyword_overlap(brain, corpus, embedder):
 
 
 def test_project_filter_and_limit(brain, corpus):
-    res = brain.search_index("asset", project="polyforge", limit=2)
+    res = brain.search_index("asset", project="starling", limit=2)
     assert 0 < len(res) <= 2
-    polyforge = {corpus[k]["id"] for k in ("oom", "fts", "deploy")}
-    assert all(r["id"] in polyforge and "project" not in r for r in res)  # implied by the filter
+    starling = {corpus[k]["id"] for k in ("oom", "fts", "deploy")}
+    assert all(r["id"] in starling and "project" not in r for r in res)  # implied by the filter
     res = brain.search_index("restaurant", project="webapp")
     assert corpus["cooking"]["id"] not in [r["id"] for r in res]
 

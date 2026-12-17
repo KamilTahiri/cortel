@@ -3,9 +3,9 @@
 import json
 import threading
 
-from second_brain import server
-from second_brain.cli import main
-from second_brain.models import BODY_MAX_WORDS, SUMMARY_MAX_WORDS, length_warnings
+from engram import server
+from engram.cli import main
+from engram.models import BODY_MAX_WORDS, SUMMARY_MAX_WORDS, length_warnings
 
 LONG_SUMMARY = " ".join(["word"] * (SUMMARY_MAX_WORDS + 5))
 LONG_BODY = " ".join(["body"] * (BODY_MAX_WORDS + 10))

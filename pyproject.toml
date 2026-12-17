@@ -1,13 +1,26 @@
 [build-system]
-requires = ["setuptools>=69", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "second-brain"
-version = "0.8.0"
-description = "Local-first, token-efficient AI second brain exposed as an MCP server"
+name = "engram"
+version = "0.9.0"
+description = "Local, token-lean memory & decision-graph MCP server + desktop app for AI coding agents"
 readme = "README.md"
 requires-python = ">=3.13"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Kamil Tahiri" }]
+keywords = ["mcp", "model-context-protocol", "memory", "claude", "ai-agents", "sqlite", "fts5", "embeddings"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development",
+]
 dependencies = [
     "mcp>=1.2",
     "fastembed>=0.4",
@@ -19,19 +32,27 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
-# The native window for `python -m second_brain app` (Edge WebView2 on Windows). The MCP server and
-# `second_brain ui` never import it.
-desktop = ["pywebview>=5.3"]
+dev = ["pytest>=8", "pillow>=10"]
+# The native window for `engram app` (Edge WebView2 on Windows). The MCP server and `engram ui`
+# never import it. pywin32 is only needed for `engram install-shortcut`.
+desktop = ["pywebview>=5.3", "pywin32>=306; sys_platform == 'win32'"]
 
 [project.scripts]
-second-brain = "second_brain.cli:main"
+engram = "engram.cli:main"
+
+[project.gui-scripts]
+# Windowless launcher for the desktop app (no console flashes up on Windows).
+engram-app = "engram.cli:app_main"
+
+[project.urls]
+Homepage = "https://github.com/KamilTahiri/engram"
+Issues = "https://github.com/KamilTahiri/engram/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-second_brain = ["ui.html"]
+engram = ["ui.html", "assets/brain-mark.png", "assets/brain-mark.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -2,8 +2,8 @@
 
 import json
 
-from second_brain import cli, server
-from second_brain.usage import format_summary, logged, query_hash, summarize, usage_path
+from engram import cli, server
+from engram.usage import format_summary, logged, query_hash, summarize, usage_path
 
 
 def test_search_and_read_log_hash_counts_and_stats_surface_them(brain, monkeypatch, capsys):
@@ -30,7 +30,7 @@ def test_search_and_read_log_hash_counts_and_stats_surface_them(brain, monkeypat
     assert t["search_index"]["counted"] == 4 and t["search_index"]["repeats"] == 1
     assert t["search_index"]["empty"] >= 1 and t["read_memory"]["not_found"] == 1
 
-    monkeypatch.setenv("SECOND_BRAIN_DB", str(brain.settings.db_path))
+    monkeypatch.setenv("ENGRAM_DB", str(brain.settings.db_path))
     assert cli.main(["stats"]) == 0
     out = capsys.readouterr().out
     assert "logged searches empty" in out and "1 repeated within 10 min" in out

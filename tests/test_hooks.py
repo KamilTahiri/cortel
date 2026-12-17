@@ -3,7 +3,7 @@
 import io
 import json
 
-from second_brain.hooks import MIN_TOOL_CALLS, decide, run_stop_hook
+from engram.hooks import MIN_TOOL_CALLS, decide, run_stop_hook
 
 
 def _transcript(tmp_path, tools, name="t.jsonl"):
@@ -34,8 +34,8 @@ def test_stays_silent_when_it_should(tmp_path):
     state = tmp_path / "state"
     many_reads = _transcript(tmp_path, ["Read"] * 60, "a.jsonl")
     short = _transcript(tmp_path, ["Edit"] * 5, "b.jsonl")
-    saved = _transcript(tmp_path, ["Edit"] * 40 + ["mcp__second-brain__write_memory"], "c.jsonl")
-    superseded = _transcript(tmp_path, ["Edit"] * 40 + ["mcp__second-brain__supersede_memory"], "d.jsonl")
+    saved = _transcript(tmp_path, ["Edit"] * 40 + ["mcp__engram__write_memory"], "c.jsonl")
+    superseded = _transcript(tmp_path, ["Edit"] * 40 + ["mcp__engram__supersede_memory"], "d.jsonl")
     busy = _transcript(tmp_path, ["Edit"] * 40, "e.jsonl")
     assert decide(_payload(many_reads), state) is None  # Q&A / exploration only
     assert decide(_payload(short), state) is None  # trivial chat
@@ -59,16 +59,16 @@ def test_cli_prints_unicode_on_a_cp1252_console(tmp_path):
     import subprocess
     import sys
 
-    from second_brain.brain import Brain
-    from second_brain.config import Settings
-    from second_brain.embeddings import HashEmbedder
+    from engram.brain import Brain
+    from engram.config import Settings
+    from engram.embeddings import HashEmbedder
 
     s = Settings(vault_dir=tmp_path / "vault", db_path=tmp_path / "m.db")
     b = Brain(s, embedder=HashEmbedder())
     b.write_memory("Arrow memory", "note", "p", "Old → new, café ✓.", "Body.")
     b.close()
-    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "SECOND_BRAIN_EMBEDDER": "hash"}
-    out = subprocess.run([sys.executable, "-m", "second_brain", "--vault", str(s.vault_dir), "--db", str(s.db_path),
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "ENGRAM_EMBEDDER": "hash"}
+    out = subprocess.run([sys.executable, "-m", "engram", "--vault", str(s.vault_dir), "--db", str(s.db_path),
                           "search", "Arrow memory"], capture_output=True, env=env)
     assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
     assert "→" in out.stdout.decode("utf-8")

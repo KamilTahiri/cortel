@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from second_brain.parser import read_raw
+from engram.parser import read_raw
 
 
 def _ids(results):
@@ -13,7 +13,7 @@ def test_superseded_memory_hidden_by_default(brain):
     old = brain.write_memory(
         title="Cache asset metadata in memory",
         type="decision",
-        project="polyforge",
+        project="starling",
         summary="Keep asset metadata in an in-process dict for fast lookups.",
         body="We cache asset metadata in a Python dict keyed by asset path.",
         tags=["caching", "assets"],
@@ -43,7 +43,7 @@ def test_superseded_memory_hidden_by_default(brain):
     assert meta["superseded_by"] == new_id
     new_meta, _ = read_raw(Path(new["filepath"]))
     assert new_meta["supersedes"] == old["id"]
-    assert new_meta["project"] == "polyforge" and new_meta["type"] == "decision"
+    assert new_meta["project"] == "starling" and new_meta["type"] == "decision"
 
     # read_memory warns and points to the replacement.
     [old_read] = brain.read_memory([old["id"]])
