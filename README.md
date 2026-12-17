@@ -32,6 +32,8 @@ py -3.13 -m venv .venv
 | `python -m second_brain search "query"` | run `search_index` from the terminal |
 | `python -m second_brain doctor [--repo PATH] [--project NAME] [--fix] [--json]` | read-only health check, exit code 1 on issues (see below) |
 | `python -m second_brain ui [--port 8765] [--no-browser]` | local read-only web dashboard with Graph view and growth replay (see below) |
+| `python -m second_brain app [--debug]` | the same dashboard as a native Windows desktop app (Edge WebView2; needs the `[desktop]` extra, see below) |
+| `python -m second_brain install-shortcut [--desktop] [--start-menu]` | Windows shortcut(s) that open `app` without a console window (default: both) |
 | `python -m second_brain ingest <file\|folder\|url> ... --project NAME [--title T]` | add reference documents to the library (see below) |
 | `python -m second_brain ingest-list [--project NAME] [--json]` | list library documents |
 | `python -m second_brain ingest-remove <doc_id> ...` | remove library documents (folder + index rows) |
@@ -189,8 +191,28 @@ read each body rendered as Markdown (headings, lists, bold/italic, inline code, 
 from DOM nodes, so HTML inside a memory shows as text and never runs), `source_ref` and clickable `relates_to` /
 supersedes / superseded-by / linked-from links, and see per-tool usage stats with proportion bars. Two themes cover
 every tab, the graph included: "Soft Cortex" (light, blush pink) and "Obsidian Rose" (dark), switched with `T` or the
-top-bar button; the logo master is `assets/brain-mark.png` (2048 px, transparent), and `python scripts/build_logo.py [source]` cleans a new source image into it and re-embeds the header and favicon renditions (needs Pillow); `/` focuses search. It answers GET only, rejects
+top-bar button; the logo master is `assets/brain-mark.png` (2048 px, transparent), and `python scripts/build_logo.py [source]` cleans a new source image into it, re-embeds the header and favicon renditions and writes the Windows icon `assets/brain-mark.ico` (16-256 px, small sizes with thickened lines; needs Pillow); `/` focuses search. It answers GET only, rejects
 requests for any other host name (DNS-rebinding guard) and sends a strict Content-Security-Policy.
+
+### Desktop app (Windows)
+
+```powershell
+.venv\Scripts\python -m pip install -e ".[desktop]"     # pywebview; optional, the MCP server never needs it
+.venv\Scripts\python -m second_brain install-shortcut   # Start Menu + Desktop "Second Brain" shortcuts
+```
+
+Start *Second Brain* from the Start Menu, the Desktop or a pinned taskbar icon: the shortcut runs the venv's
+`pythonw.exe -m second_brain app`, so no console window opens. (`python -m second_brain app` from a terminal works
+too.) The app runs the read-only UI server in-process on `127.0.0.1` with a free port and shows it in an Edge
+WebView2 window (1360×860, minimum 960×640); closing the window stops the server and the process. Details:
+
+- It has its own AppUserModelID (`SecondBrain.Desktop.App`, also stored in the shortcuts) and the brain icon, so
+  the taskbar shows and pins *Second Brain*, not Python. A second launch brings the open window to the front.
+- The native title bar follows the page theme (dark for Obsidian Rose, light for Soft Cortex), also when you toggle it.
+- The WebView2 profile lives in `%LOCALAPPDATA%\SecondBrain\WebView2`, outside the repo. The page keeps its theme
+  in `localStorage`, which belongs to one origin, and the port changes every launch. So the app also keeps your
+  explicit theme choice in `%LOCALAPPDATA%\SecondBrain\desktop.json` and passes it to the page as `?theme=`.
+- Without pywebview, `app` prints the install command (a message box under `pythonw.exe`) instead of a traceback.
 
 ### Graph: the knowledge universe
 

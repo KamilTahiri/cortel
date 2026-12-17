@@ -1,4 +1,4 @@
-"""Command line: `python -m second_brain [serve|rebuild|sync|stats|search|doctor|ui|hook-stop|ingest|ingest-list|ingest-remove]`."""
+"""Command line: `python -m second_brain [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|hook-stop|ingest|ingest-list|ingest-remove]`."""
 
 from __future__ import annotations
 
@@ -124,6 +124,11 @@ def main(argv: list[str] | None = None) -> int:
     p_ui = sub.add_parser("ui", help="local read-only web dashboard on 127.0.0.1")
     p_ui.add_argument("--port", type=int, default=8765, help="port (a free one is used if it is taken)")
     p_ui.add_argument("--no-browser", action="store_true", help="only print the URL")
+    p_app = sub.add_parser("app", help="the read-only dashboard in a native window (needs the [desktop] extra)")
+    p_app.add_argument("--debug", action="store_true", help="enable the WebView2 developer tools")
+    p_sc = sub.add_parser("install-shortcut", help="Windows Start Menu/Desktop shortcut that opens `app` (no console)")
+    p_sc.add_argument("--desktop", action="store_true", help="create the Desktop shortcut")
+    p_sc.add_argument("--start-menu", action="store_true", help="create the Start Menu shortcut")
     sub.add_parser("hook-stop", help="opt-in Claude Code Stop hook (reads the hook JSON on stdin)")
     args = parser.parse_args(argv)
 
@@ -162,6 +167,28 @@ def main(argv: list[str] | None = None) -> int:
         from second_brain.ui import serve
 
         serve(settings, port=args.port, open_browser=not args.no_browser)
+        return 0
+
+    if command == "app":
+        from second_brain.desktop import report, run as run_app
+
+        try:
+            return run_app(settings, debug=args.debug)
+        except Exception as exc:  # under pythonw.exe a traceback would vanish: show it
+            logging.getLogger(__name__).exception("desktop app failed")
+            report(f"Second Brain could not start: {type(exc).__name__}: {exc}")
+            return 1
+
+    if command == "install-shortcut":
+        if sys.platform != "win32":
+            print("error: install-shortcut is Windows-only", file=sys.stderr)
+            return 2
+        from second_brain.desktop import install_shortcuts
+
+        extra = [x for flag, val in (("--vault", args.vault), ("--db", args.db)) if val
+                 for x in (flag, str(Path(val).expanduser().resolve()))]
+        for path in install_shortcuts(args.desktop, args.start_menu, extra):
+            print(f"created {path}")
         return 0
 
     if command == "doctor":

@@ -11,7 +11,8 @@ existing master is reused.
 
 It then embeds small PNG renditions (header at 1x/2x/3x, favicon) into
 ``src/second_brain/ui.html`` between the ``logo:`` markers, so the page stays
-one self-contained file. Needs Pillow (a dev-time tool; the dashboard itself
+one self-contained file, and writes the multi-resolution Windows icon
+``assets/brain-mark.ico`` (16-256 px) for the desktop app and its shortcuts. Needs Pillow (a dev-time tool; the dashboard itself
 does not import it).
 """
 from __future__ import annotations
@@ -26,6 +27,7 @@ from PIL import Image, ImageChops, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 MASTER = ROOT / "assets" / "brain-mark.png"
+ICO = ROOT / "assets" / "brain-mark.ico"
 PAGE = ROOT / "src" / "second_brain" / "ui.html"
 PINK = (238, 150, 174)  # the artwork's solid colour (#EE96AE), measured from the source
 MASTER_SIZE, PADDING = 2048, 0.07
@@ -33,6 +35,7 @@ HEADER_PX = 28
 # Small renditions thicken the hairline links slightly before downscaling, so they survive at icon sizes
 # (an "optical size"); the factor is the MaxFilter width in master pixels per 1 px of output.
 SMALL_HINT = 0.45
+ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
 def clean(src: Image.Image) -> Image.Image:
@@ -57,7 +60,7 @@ def clean(src: Image.Image) -> Image.Image:
     return out
 
 
-def rendition(master: Image.Image, px: int) -> bytes:
+def rendition_image(master: Image.Image, px: int) -> Image.Image:
     alpha = master.getchannel("A")
     k = int(SMALL_HINT * master.width / px) | 1  # odd filter width
     if px <= 96 and k >= 3:
@@ -65,9 +68,22 @@ def rendition(master: Image.Image, px: int) -> bytes:
     alpha = alpha.resize((px, px), Image.LANCZOS)
     img = Image.new("RGBA", (px, px), PINK + (0,))
     img.putalpha(alpha)
+    return img
+
+
+def rendition(master: Image.Image, px: int) -> bytes:
     buf = io.BytesIO()
-    img.save(buf, "PNG", optimize=True)
+    rendition_image(master, px).save(buf, "PNG", optimize=True)
     return buf.getvalue()
+
+
+def build_ico(master: Image.Image, path: Path = ICO) -> Path:
+    """Write a Windows .ico with one hand-made frame per size, so 16-32 px keep the thickened lines
+    (Pillow would otherwise downscale a single image itself, and the hairlines vanish at 16 px)."""
+    frames = [rendition_image(master, px) for px in ICO_SIZES]
+    largest = frames[-1]
+    largest.save(path, "ICO", sizes=[f.size for f in frames], append_images=frames[:-1])
+    return path
 
 
 def data_uri(png: bytes) -> str:
@@ -100,6 +116,8 @@ def main() -> None:
         print(f"wrote {MASTER.relative_to(ROOT)} ({MASTER.stat().st_size // 1024} KB)")
     master = Image.open(MASTER).convert("RGBA")
     embed(master)
+    build_ico(master)
+    print(f"wrote {ICO.relative_to(ROOT)} ({', '.join(map(str, ICO_SIZES))} px)")
     print(f"embedded header {HEADER_PX}px (1x/2x/3x) and favicons 32/64 in {PAGE.relative_to(ROOT)}")
 
 

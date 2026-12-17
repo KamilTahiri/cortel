@@ -449,6 +449,9 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     const btn = $("theme"); btn.replaceChildren(svg(t === "dark" ? ICONS.sun : ICONS.moon));
     if (themeHook) themeHook();
   }
+  // The desktop app hands over the saved choice as ?theme=: its port, and so this page's localStorage, changes every launch.
+  const passedTheme = new URLSearchParams(location.search).get("theme");
+  if (passedTheme === "dark" || passedTheme === "light") { try { localStorage.setItem("sb-theme", passedTheme); } catch {} }
   const systemDark = matchMedia("(prefers-color-scheme: dark)");
   applyTheme(storedTheme() || (systemDark.matches ? "dark" : "light"));
   systemDark.addEventListener("change", (e) => { if (!storedTheme()) applyTheme(e.matches ? "dark" : "light"); });
