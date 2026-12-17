@@ -129,6 +129,33 @@ def test_bad_ids_hosts_and_methods_are_rejected(ui):
         assert req("/api/memories", method=method)[0].status == 405
 
 
+def test_client_disconnects_are_silent(settings, capsys):
+    """A reload that cancels a request must not print tracebacks (handler write or server error hook)."""
+    import io
+    from second_brain.ui import make_handler
+    httpd = make_server(settings, port=0)
+    try:
+        Handler = make_handler(None, Path("usage.jsonl"), [httpd.server_address[1]])
+        h = Handler.__new__(Handler)
+
+        class Gone(io.RawIOBase):
+            def write(self, b):
+                raise ConnectionAbortedError(10053, "aborted")
+
+        h.wfile, h.command, h.request_version, h.requestline = Gone(), "GET", "HTTP/1.1", "GET / HTTP/1.1"
+        h.client_address, h._headers_buffer = ("127.0.0.1", 1), []
+        h._send(200, b"x" * 10, "text/plain")  # must not raise
+        assert h.close_connection is True
+        for exc in (ConnectionAbortedError(), BrokenPipeError(), ConnectionResetError()):
+            try:
+                raise exc
+            except OSError:
+                httpd.handle_error(None, ("127.0.0.1", 1))
+        assert capsys.readouterr().err == ""
+    finally:
+        httpd.server_close()
+
+
 def test_unparseable_files_are_listed_not_fatal(ui, settings):
     req, _ = ui
     (settings.vault_dir / "proj" / "broken.md").write_text("---\nid: [x\n---\n", encoding="utf-8")
@@ -177,14 +204,14 @@ def test_palette_text_pairs_meet_wcag_aa(selector):
         assert _ratio(t["edge"], t[bg]) >= 3, (selector, "edge", bg)
 
 
-@pytest.mark.parametrize("selector", ['.gstage[data-g="dark"]', '.gstage[data-g="light"]'])
-def test_graph_stage_palette_meets_wcag_aa(selector):
+@pytest.mark.parametrize("selector", [":root", ':root[data-theme="dark"]'])
+def test_unified_theme_tints_meet_wcag_aa(selector):
+    """The Graph tab shares the app palette now: badges, selected rows, hover fills and the rose accent."""
     css = (Path(__file__).parents[1] / "src" / "second_brain" / "ui.html").read_text(encoding="utf-8")
     t = _tokens(css, selector)
-    surfaces = ["g-bg0", "g-bg1", "g-panel", "g-raised", "g-hover"]
-    for fg in ("g-text", "g-muted", "g-accent"):
-        for bg in surfaces:
-            assert _ratio(t[fg], t[bg]) >= 4.5, (selector, fg, bg)
-    assert _ratio(t["g-on-fill"], t["g-fill"]) >= 4.5
-    for bg in ("g-panel", "g-raised"):
-        assert _ratio(t["g-edge"], t[bg]) >= 3, (selector, "g-edge", bg)
+    for fg, bg in [("plain-fg", "plain-bg"), ("accent-text", "accent-soft"), ("text", "accent-soft"), ("text", "hover"),
+                   ("muted", "hover"), ("on-accent", "accent-fill")]:
+        assert _ratio(t[fg], t[bg]) >= 4.5, (selector, fg, bg)
+    for bg in ("bg", "surface", "panel"):  # accent rings, underlines and slider stay visible (non-text, 3:1)
+        assert _ratio(t["accent"], t[bg]) >= 3, (selector, "accent", bg)
+    assert "--g-" not in css  # no second palette for the graph stage

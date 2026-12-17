@@ -186,7 +186,8 @@ session's first search no longer pays the multi-second model load and the `initi
 taken) and opens it in the browser. Standard library only, decoupled from the MCP server: it reads the Markdown
 vault and `usage.jsonl` directly, loads no model and never writes. Filter by status, type and project, search,
 read the full Markdown, `source_ref` and clickable `relates_to` / supersedes / superseded-by / linked-from links,
-and see per-tool usage stats. Light and dark themes (`T`), `/` focuses search. It answers GET only, rejects
+and see per-tool usage stats with proportion bars. Two themes cover every tab, the graph included: "Warm Cortex"
+(light) and "Obsidian Rose" (dark), switched with `T` or the top-bar button; `/` focuses search. It answers GET only, rejects
 requests for any other host name (DNS-rebinding guard) and sends a strict Content-Security-Policy.
 
 ### Graph: the knowledge universe
@@ -206,7 +207,11 @@ zoom and **Reset view** (`R`). It shows what a plain folder of notes can't:
   stars pop in next to their neighbours, links connect, and decisions dim the moment their replacement appears.
   The timeline scrubber shows the vault as it was on any date.
 
-The stage is dark by default and follows the theme switch once you pick light. `/api/graph` serves the nodes and
+Nodes are flat discs (a soft glow only on hover, focus and the busiest hubs); superseded memories are open rings
+with a curved dashed arrow to their replacement, explained by the legend's symbol key. Labels are truncated, avoid
+each other by bounding box and fade in as you zoom; hovering shows the full title. A press that moves under 4 px is a
+click; dragging pulls linked neighbours along and the layout settles about a second after release.
+`/api/graph` serves the nodes and
 edges: undirected `relates_to` links are deduplicated, evolution edges point old -> new whichever side recorded
 them, and links to missing ids are counted (`dangling`) rather than drawn. It stays smooth with hundreds of
 memories (checked at 600+).

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sys
 import threading
 import webbrowser
 from collections import Counter
@@ -27,6 +28,8 @@ from second_brain.usage import summarize, usage_path
 log = logging.getLogger(__name__)
 
 DEFAULT_PORT = 8765
+# The browser went away mid-response (reload, closed tab, cancelled fetch): nothing to report.
+_DISCONNECTS = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)
 _SECURITY_HEADERS = {
     "Content-Security-Policy": ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
                                 "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; "
@@ -193,14 +196,17 @@ def make_handler(view: VaultView, usage_file: Path, port_ref: list[int]):
             return host in {f"127.0.0.1:{port_ref[0]}", f"localhost:{port_ref[0]}"}
 
         def _send(self, status: int, body: bytes, ctype: str) -> None:
-            self.send_response(status)
-            self.send_header("Content-Type", ctype)
-            self.send_header("Content-Length", str(len(body)))
-            for k, v in _SECURITY_HEADERS.items():
-                self.send_header(k, v)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                for k, v in _SECURITY_HEADERS.items():
+                    self.send_header(k, v)
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+            except _DISCONNECTS:
+                self.close_connection = True
 
         def _json(self, obj, status: int = 200) -> None:
             self._send(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
@@ -226,6 +232,8 @@ def make_handler(view: VaultView, usage_file: Path, port_ref: list[int]):
                 if url.path == "/api/stats":
                     return self._json(view.stats(usage_file))
                 return self._json({"error": "not found"}, 404)
+            except _DISCONNECTS:
+                self.close_connection = True
             except Exception as exc:  # never kill the server thread
                 log.exception("ui request failed")
                 return self._json({"error": f"{type(exc).__name__}: {exc}"}, 500)
@@ -240,15 +248,25 @@ def make_handler(view: VaultView, usage_file: Path, port_ref: list[int]):
     return Handler
 
 
+class _QuietServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):  # noqa: D401
+        """Drop the traceback socketserver prints when a client disconnects; keep it for real errors."""
+        if isinstance(sys.exc_info()[1], _DISCONNECTS):
+            return
+        super().handle_error(request, client_address)
+
+
 def make_server(settings: Settings, port: int = DEFAULT_PORT) -> ThreadingHTTPServer:
     """Bind 127.0.0.1:port, falling back to a free port when it is taken."""
     view = VaultView(settings.vault_dir)
     port_ref = [port]
     handler = make_handler(view, usage_path(settings.db_path), port_ref)
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), handler)
+        httpd = _QuietServer(("127.0.0.1", port), handler)
     except OSError:
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        httpd = _QuietServer(("127.0.0.1", 0), handler)
     port_ref[0] = httpd.server_address[1]
     httpd.daemon_threads = True
     return httpd
