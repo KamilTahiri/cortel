@@ -226,3 +226,15 @@ def test_memory_bodies_are_never_parsed_as_html():
     for sink in ("innerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment"):
         assert not re.search(rf"\.{sink}\b\s*=|\.{sink}\s*\(|\b{sink}\b\s*\(", script), sink
     assert "function markdown(" in script and 'markdown(m.body)' in script
+
+
+def test_header_mark_matches_the_logo_asset():
+    """The header mark (and the favicon cloned from it) is assets/brain-mark.svg with the colour as currentColor."""
+    root = Path(__file__).parents[1]
+    page = (root / "src" / "second_brain" / "ui.html").read_text(encoding="utf-8")
+    asset = (root / "assets" / "brain-mark.svg").read_text(encoding="utf-8")
+    inline = page[page.index('id="brandMark"'):]
+    inline = inline[:inline.index("</svg>")]
+    shapes = lambda src: re.findall(r"<(?:path|circle)\b[^>]*>", src)
+    assert shapes(inline) and shapes(inline) == shapes(asset)
+    assert "#E882A1" in asset and "#E882A1" not in inline  # the header follows the theme accent
