@@ -1,4 +1,4 @@
-"""Cortel command line: `cortel [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|init|hook-stop|hook-start|ingest|ingest-list|ingest-remove]`."""
+"""Cortel command line: `cortel [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|init|rename-project|hook-stop|hook-start|ingest|ingest-list|ingest-remove]`."""
 
 from __future__ import annotations
 
@@ -65,6 +65,42 @@ def _expand_sources(sources: list[str]) -> list[str]:
         else:
             out.append(src)
     return out
+
+
+def _rename_project(settings: Settings, args) -> int:
+    from cortel.models import project_key
+    from cortel.rename import RenameError, apply_rename, format_plan, plan_rename
+
+    try:
+        plan = plan_rename(settings.vault_dir, args.old_name, args.new_name, merge=args.merge)
+    except RenameError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    docs = 0
+    if settings.db_path.is_file():
+        try:
+            conn = sqlite3.connect(settings.db_path.resolve().as_uri() + "?mode=ro", uri=True)
+            docs = sum(1 for (p,) in conn.execute("SELECT project FROM docs") if project_key(p) == project_key(plan.old))
+            conn.close()
+        except sqlite3.Error:
+            pass
+    print(format_plan(plan, docs))
+    if args.dry_run:
+        print("\nDry run: nothing was changed.")
+        return 0
+    done = apply_rename(plan)
+    from cortel.brain import Brain
+
+    brain = Brain(settings)
+    try:
+        synced = brain.sync()
+    finally:
+        brain.close()
+    print(f"\ndone: {done['moved']} moved, {done['rewritten_in_place']} rewritten in place, "
+          f"{done['folders_removed']} empty folder(s) removed; index synced {synced}")
+    print("Running MCP servers pick the change up through their file watcher; reload an open `cortel ui` or "
+          "`cortel app` window (F5) to refresh its filters.")
+    return 0
 
 
 def _ingest(brain, args) -> int:
@@ -140,6 +176,11 @@ def main(argv: list[str] | None = None) -> int:
     p_init.add_argument("--dry-run", action="store_true", help="show the plan, write nothing")
     p_init.add_argument("--yes", "-y", action="store_true", help="apply without asking")
     p_init.add_argument("--verify", action="store_true", help="start the server once and check it answers MCP")
+    p_rn = sub.add_parser("rename-project", help="rename a vault project: frontmatter, folder and index")
+    p_rn.add_argument("old_name")
+    p_rn.add_argument("new_name")
+    p_rn.add_argument("--dry-run", action="store_true", help="show what would change, change nothing")
+    p_rn.add_argument("--merge", action="store_true", help="merge into NEW even if it already has memories")
     p_hs = sub.add_parser("hook-start", help="opt-in Claude Code SessionStart hook: a short project brief")
     p_hs.add_argument("--max-tokens", type=int, default=250, help="upper bound for the brief (default 250)")
     args = parser.parse_args(argv)
@@ -192,6 +233,9 @@ def main(argv: list[str] | None = None) -> int:
         extra = [x for k, flag in (("CORTEL_VAULT", "--vault"), ("CORTEL_DB", "--db")) if k in pinned
                  for x in (flag, pinned[k])]
         return run_init(clients, events, args.name, extra, pinned, args.dry_run, args.yes, args.verify)
+
+    if command == "rename-project":
+        return _rename_project(settings, args)
 
     if command == "hook-start":
         from cortel.hooks import run_start_hook

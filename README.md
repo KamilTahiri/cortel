@@ -155,6 +155,7 @@ decision changes, `supersede_memory` instead of writing a second one; always pas
 | `cortel ingest-list [--project NAME] [--json]` | list library documents |
 | `cortel ingest-remove <doc_id> ...` | remove library documents (folder + index rows) |
 | `cortel search "query" --library` | run `search_library` from the terminal |
+| `cortel rename-project OLD NEW [--dry-run] [--merge]` | rename a vault project: every memory's `project:`, its folder and the index (see below) |
 | `cortel hook-stop` | opt-in Claude Code `Stop` hook (see below) |
 | `cortel hook-start [--max-tokens 250]` | opt-in Claude Code `SessionStart` hook: a short brief of the current project's key decisions (see below) |
 
@@ -305,6 +306,29 @@ knowledge, so they live in a strictly separate layer:
   is recorded in `parse_errors`; fixing the file re-indexes it. `status`/`type` are case-normalised and YAML 1.2
   booleans are used, so `status: Active`, `title: No` or `tags: [on, off]` parse as written.
 - **Unknown frontmatter keys** (`aliases`, Obsidian fields, ...) are preserved on every rewrite.
+
+## Renaming a project
+
+```powershell
+cortel rename-project "Second Brain" Cortel --dry-run   # preview: counts by status, folder move, every file
+cortel rename-project "Second Brain" Cortel
+```
+
+Renames a project across the whole vault: every memory whose project matches `OLD` (case-insensitively), active,
+superseded and archived alike, so no old name lingers in filters, the Graph or the SessionStart brief.
+
+- Only the `project:` line of each file changes; ids, timestamps, links, the body and unknown keys stay
+  byte-for-byte. Every rewritten file is parsed back and compared before anything is written, and one surprise
+  (say, a multi-line `project:` value) aborts the run with nothing changed.
+- Files move from the old project folder into the new one (subfolders kept; a name already taken there gets a
+  `-2` suffix) and emptied folders are removed. Case-only renames (`cortel` -> `Cortel`) work, also on
+  Windows and macOS.
+- Refused: an unknown `OLD`, a name that is already `NEW`, or a `NEW` that already has memories. Pass `--merge`
+  to merge into it on purpose; the merged memories then take `NEW`'s existing spelling.
+- The index is synced right away (nothing is re-embedded), so `search_index`, `doctor`, the UI and `hook-start`
+  see the new name at once. Reference-library documents are not moved; the preview lists them.
+- It is a CLI command only, on purpose: renaming a project is a maintenance step for a human, not something an
+  agent should do mid-session.
 
 ## Doctor
 
