@@ -1,4 +1,4 @@
-"""Cortel command line: `cortel [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|hook-stop|hook-start|ingest|ingest-list|ingest-remove]`."""
+"""Cortel command line: `cortel [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|init|hook-stop|hook-start|ingest|ingest-list|ingest-remove]`."""
 
 from __future__ import annotations
 
@@ -130,6 +130,16 @@ def main(argv: list[str] | None = None) -> int:
     p_sc.add_argument("--desktop", action="store_true", help="create the Desktop shortcut")
     p_sc.add_argument("--start-menu", action="store_true", help="create the Start Menu shortcut")
     sub.add_parser("hook-stop", help="opt-in Claude Code Stop hook (reads the hook JSON on stdin)")
+    p_init = sub.add_parser("init", help="register the cortel MCP server (and Claude Code hooks) in your MCP clients")
+    p_init.add_argument("--client", action="append", choices=["claude-code", "claude-desktop", "cursor", "windsurf", "all"],
+                        help="client to set up (repeatable; default: every installed one)")
+    p_init.add_argument("--hooks", default="stop,start",
+                        help="Claude Code hooks to add: comma list of stop,start (default: both)")
+    p_init.add_argument("--no-hooks", action="store_true", help="do not add any Claude Code hooks")
+    p_init.add_argument("--name", default="cortel", help="MCP server name in the configs (default: cortel)")
+    p_init.add_argument("--dry-run", action="store_true", help="show the plan, write nothing")
+    p_init.add_argument("--yes", "-y", action="store_true", help="apply without asking")
+    p_init.add_argument("--verify", action="store_true", help="start the server once and check it answers MCP")
     p_hs = sub.add_parser("hook-start", help="opt-in Claude Code SessionStart hook: a short project brief")
     p_hs.add_argument("--max-tokens", type=int, default=250, help="upper bound for the brief (default 250)")
     args = parser.parse_args(argv)
@@ -164,6 +174,24 @@ def main(argv: list[str] | None = None) -> int:
         from cortel.hooks import run_stop_hook
 
         return run_stop_hook(settings.db_path.parent / ".hook_state")
+
+    if command == "init":
+        from cortel.clients import run_init
+        from cortel.config import env as config_env
+
+        events = [] if args.no_hooks else [e.strip() for e in args.hooks.split(",") if e.strip()]
+        bad = [e for e in events if e not in ("stop", "start")]
+        if bad:
+            print(f"error: unknown hook(s) {bad}: use stop, start", file=sys.stderr)
+            return 2
+        clients = None if not args.client or "all" in args.client else args.client
+        # Pin the vault/db only when they were chosen explicitly (flag or env var); otherwise the server
+        # resolves the same defaults as this command does.
+        pinned = {k: str(v) for k, v, flag in (("CORTEL_VAULT", settings.vault_dir, args.vault or config_env("VAULT")),
+                                                ("CORTEL_DB", settings.db_path, args.db or config_env("DB"))) if flag}
+        extra = [x for k, flag in (("CORTEL_VAULT", "--vault"), ("CORTEL_DB", "--db")) if k in pinned
+                 for x in (flag, pinned[k])]
+        return run_init(clients, events, args.name, extra, pinned, args.dry_run, args.yes, args.verify)
 
     if command == "hook-start":
         from cortel.hooks import run_start_hook

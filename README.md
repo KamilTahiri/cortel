@@ -64,13 +64,23 @@ pipx install "cortel[desktop] @ git+https://github.com/KamilTahiri/cortel"
 Leave out `[desktop]` if you only want the MCP server and the browser dashboard (`cortel ui`). The first search
 downloads the embedding model (~250 MB, once).
 
-**Add it to Claude Code** (available in every project):
+**Connect your MCP clients** with one command. It finds Claude Code, Claude Desktop (including the Microsoft Store
+build on Windows), Cursor and Windsurf, shows exactly what it will change and asks before writing:
 
 ```powershell
-claude mcp add --scope user cortel -- cortel serve
+cortel init --dry-run      # show the plan only
+cortel init                # register the server + the Claude Code Stop/SessionStart hooks
 ```
 
-Any other MCP client: run `cortel serve` over stdio, for example
+`init` only touches its own entries (`mcpServers.cortel` and the `cortel hook-*` hooks), replaces old
+`engram`/`second_brain` entries, keeps env vars you set on its entry, backs every file up first (to
+`<data folder>/backups/`), skips a config that doesn't parse, and changes nothing on a second run. Options:
+`--client claude-code|claude-desktop|cursor|windsurf` (repeatable), `--hooks stop,start` or `--no-hooks`,
+`--yes`, `--verify` (start the server once and check that it answers MCP). It prints a `CLAUDE.md` snippet with
+the usage rules instead of editing your `CLAUDE.md`.
+
+Or by hand: `claude mcp add --scope user cortel -- cortel serve`, or for any other MCP client run `cortel serve`
+over stdio, for example
 
 ```json
 { "mcpServers": { "cortel": { "command": "cortel", "args": ["serve"] } } }
@@ -132,6 +142,7 @@ decision changes, `supersede_memory` instead of writing a second one; always pas
 | Command | What it does |
 |---|---|
 | `cortel serve` | MCP server over stdio (default command); starts the file watcher and an initial sync |
+| `cortel init [--client C] [--hooks stop,start \| --no-hooks] [--dry-run] [--yes] [--verify]` | register the MCP server and the Claude Code hooks in every installed client (see Quickstart) |
 | `cortel rebuild` | clear and refill every index table from the vault in one transaction, inside the existing `memory.db` (works while MCP servers have it open; only an unreadable file is recreated) |
 | `cortel sync` | incremental reconcile (hash-based; only changed files are re-parsed/re-embedded) |
 | `cortel stats` | MCP tool usage from `usage.jsonl`: calls, errors, average latency and estimated tokens per tool, plus empty and repeated searches and not-found `read_memory` ids (`--json` for raw output, `--index` to add node/edge counts) |
@@ -430,6 +441,8 @@ Recent:
 { "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "timeout": 10,
     "command": "cortel hook-start" }] }] } }
 ```
+
+`cortel init` adds both hooks for you.
 
 ## Development
 
