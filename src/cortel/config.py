@@ -1,20 +1,23 @@
 """Runtime configuration, read from environment variables with sane defaults.
 
 Environment variables:
-    ENGRAM_HOME     Base directory (default: the source checkout when run from one, otherwise
-                    %LOCALAPPDATA%\\Engram on Windows and $XDG_DATA_HOME/engram elsewhere).
-    ENGRAM_VAULT    Markdown vault directory (default: $HOME/vault).
-    ENGRAM_DB       SQLite index path (default: $HOME/memory.db).
-    ENGRAM_LIBRARY  Reference library of ingested documents (default: $HOME/library).
-    ENGRAM_MODEL    fastembed model name (default: paraphrase-multilingual-MiniLM-L12-v2).
-    ENGRAM_MODELS   Model cache directory (default: $HOME/.models).
-    ENGRAM_EMBEDDER "fastembed" (default) or "hash" (offline fallback).
-    ENGRAM_MIN_SIMILARITY  Cosine floor for vector-only hits (default: per model).
+    CORTEL_HOME     Base directory (default: the source checkout when run from one, otherwise
+                    %LOCALAPPDATA%\\Cortel on Windows, ~/Library/Application Support/Cortel on macOS
+                    and $XDG_DATA_HOME/cortel elsewhere).
+    Every variable is also read under its pre-1.0 names, ENGRAM_* and SECOND_BRAIN_*, as a fallback.
+    CORTEL_VAULT    Markdown vault directory (default: $HOME/vault).
+    CORTEL_DB       SQLite index path (default: $HOME/memory.db).
+    CORTEL_LIBRARY  Reference library of ingested documents (default: $HOME/library).
+    CORTEL_MODEL    fastembed model name (default: paraphrase-multilingual-MiniLM-L12-v2).
+    CORTEL_MODELS   Model cache directory (default: $HOME/.models).
+    CORTEL_EMBEDDER "fastembed" (default) or "hash" (offline fallback).
+    CORTEL_MIN_SIMILARITY  Cosine floor for vector-only hits (default: per model).
 """
 
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,20 +63,33 @@ class Settings:
         )
 
 
+LEGACY_ENV_PREFIXES = ("ENGRAM", "SECOND_BRAIN")  # names used before the renames to Engram (0.9) and Cortel
+
+
 def env(name: str) -> str:
-    """ENGRAM_<name>, falling back to the pre-1.0 SECOND_BRAIN_<name> so existing MCP configs keep working."""
-    return os.environ.get(f"ENGRAM_{name}") or os.environ.get(f"SECOND_BRAIN_{name}") or ""
+    """CORTEL_<name>, falling back to the pre-1.0 ENGRAM_<name> and SECOND_BRAIN_<name> so existing MCP
+    configs keep working."""
+    for prefix in ("CORTEL", *LEGACY_ENV_PREFIXES):
+        if value := os.environ.get(f"{prefix}_{name}"):
+            return value
+    return ""
 
 
 def is_source_checkout(root: Path = PROJECT_ROOT) -> bool:
-    return (root / "pyproject.toml").is_file() and (root / "src" / "engram").is_dir()
+    return (root / "pyproject.toml").is_file() and (root / "src" / "cortel").is_dir()
 
 
 def user_data_dir() -> Path:
-    """Per-user data folder: %LOCALAPPDATA%\\Engram on Windows, $XDG_DATA_HOME/engram elsewhere."""
-    if os.name == "nt":
-        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Engram"
-    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "engram"
+    """Per-user data folder: %LOCALAPPDATA%\\Cortel on Windows, ~/Library/Application Support/Cortel on
+    macOS, $XDG_DATA_HOME/cortel elsewhere. An install of 0.9 kept its data in %LOCALAPPDATA%\\Engram: that
+    folder is used as long as no Cortel folder exists, so a vault is never left behind (or moved) silently."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        new, legacy = base / "Cortel", base / "Engram"
+        return legacy if not new.exists() and (legacy / "vault").is_dir() else new
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Cortel"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "cortel"
 
 
 def default_home() -> Path:

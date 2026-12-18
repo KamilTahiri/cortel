@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from engram.brain import Brain
-from engram.config import DEFAULT_MODEL, Settings
-from engram.embeddings import FastEmbedEmbedder, HashEmbedder
+from cortel.brain import Brain
+from cortel.config import DEFAULT_MODEL, Settings
+from cortel.embeddings import FastEmbedEmbedder, HashEmbedder
 
 logging.basicConfig(level=logging.INFO)
 
@@ -15,8 +15,8 @@ logging.basicConfig(level=logging.INFO)
 @pytest.fixture(scope="session")
 def embedder():
     """Real local model when available; deterministic hash fallback otherwise
-    (set ENGRAM_TEST_EMBEDDER=hash to force it)."""
-    if os.environ.get("ENGRAM_TEST_EMBEDDER", "").lower() == "hash":
+    (set CORTEL_TEST_EMBEDDER=hash to force it)."""
+    if os.environ.get("CORTEL_TEST_EMBEDDER", "").lower() == "hash":
         return HashEmbedder()
     try:
         emb = FastEmbedEmbedder(DEFAULT_MODEL, Settings.from_env().models_dir)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from engram import cli, desktop
+from cortel import cli, desktop
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -51,7 +51,7 @@ def test_committed_ico_matches_the_build_sizes():
     from PIL import Image
 
     pytest.importorskip("PIL")
-    assert Image.open(ROOT / "src" / "engram" / "assets" / "brain-mark.ico").info["sizes"] == {
+    assert Image.open(ROOT / "src" / "cortel" / "assets" / "brain-mark.ico").info["sizes"] == {
         (s, s) for s in (16, 24, 32, 48, 64, 128, 256)}
 
 
@@ -116,13 +116,16 @@ def test_app_serves_loopback_page_in_a_sized_window_and_stops_the_server(app_env
     fake = _FakeWebview()
     assert desktop.run(settings, webview=fake) == 0
     w, s = fake.window_args, fake.start_args
-    assert w["title"] == "Engram" and w["url"].startswith("http://127.0.0.1:")
+    assert w["title"] == "Cortel" and w["url"].startswith("http://127.0.0.1:")
     assert (w["width"], w["height"], w["min_size"]) == (1360, 860, (960, 640))
     assert fake.page[0] == 200 and b"<title>" in fake.page[1]
     assert s["private_mode"] is False
-    assert Path(s["storage_path"]) == app_env / "lad" / "Engram" / "WebView2"
+    assert Path(s["storage_path"]) == desktop.webview_dir()
     if sys.platform == "win32":
+        assert desktop.webview_dir() == app_env / "lad" / "Cortel" / "WebView2"
         assert s["gui"] == "edgechromium"
+    else:
+        assert s["gui"] is None  # pywebview picks WebKit (macOS) or GTK/Qt (Linux)
     assert all(fake.window.events.before_show.handlers + fake.window.events.loaded.handlers)
     with pytest.raises(OSError):  # the window closed, so the server is gone
         http.client.HTTPConnection(w["url"].split("/")[2], timeout=2).request("GET", "/")
@@ -163,7 +166,7 @@ def test_second_instance_focuses_the_first_and_exits(monkeypatch, settings):
 
 
 def test_core_modules_do_not_import_pywebview():
-    code = "import sys, engram.cli, engram.ui, engram.server; print('webview' in sys.modules)"
+    code = "import sys, cortel.cli, cortel.ui, cortel.server; print('webview' in sys.modules)"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=ROOT, timeout=120)
     assert out.returncode == 0 and out.stdout.strip() == "False", out.stderr
 
@@ -180,21 +183,22 @@ def _collect():
 def test_install_shortcuts_locations(desk, start, expected):
     written, dirs, writer = _collect()
     paths = desktop.install_shortcuts(desk, start, dirs=dirs, writer=writer)
-    assert {p.parent.name for p in paths} == expected and all(p.name == "Engram.lnk" for p in paths)
+    assert {p.parent.name for p in paths} == expected and all(p.name == "Cortel.lnk" for p in paths)
     assert set(written) == set(paths)
 
 
 def test_shortcut_spec_launches_app_windowless():
     spec = desktop.shortcut_spec(["--vault", r"C:\My Vault"])
     assert Path(spec["target"]).name.lower() in {"pythonw.exe", Path(sys.executable).name.lower()}
-    assert spec["arguments"] == r'-m engram --vault "C:\My Vault" app'
+    assert spec["arguments"] == r'-m cortel --vault "C:\My Vault" app'
     assert Path(spec["workdir"]) == ROOT and spec["icon"].endswith("brain-mark.ico")
     assert spec["app_id"] == desktop.APP_ID
 
 
 def test_cli_install_shortcut_forwards_vault(monkeypatch, capsys, tmp_path):
     if sys.platform != "win32":
-        assert cli.main(["install-shortcut"]) == 2
+        assert cli.main(["install-shortcut"]) == 0
+        assert "cortel app" in capsys.readouterr().out
         return
     calls = []
     monkeypatch.setattr(desktop, "install_shortcuts",
@@ -211,7 +215,7 @@ def test_write_shortcut_round_trips_with_app_user_model_id(tmp_path):
     from win32com.shell import shell
 
     spec = desktop.shortcut_spec()
-    path = tmp_path / "links" / "Engram.lnk"
+    path = tmp_path / "links" / "Cortel.lnk"
     desktop.write_shortcut(path, spec)
     pythoncom.CoInitialize()
     try:
@@ -219,7 +223,7 @@ def test_write_shortcut_round_trips_with_app_user_model_id(tmp_path):
                                           shell.IID_IShellLink)
         link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(path))
         assert Path(link.GetPath(0)[0]) == Path(spec["target"])
-        assert link.GetArguments() == "-m engram app"
+        assert link.GetArguments() == "-m cortel app"
         assert Path(link.GetWorkingDirectory()) == ROOT
         assert Path(link.GetIconLocation()[0]) == Path(spec["icon"])
         store = link.QueryInterface(propsys.IID_IPropertyStore)

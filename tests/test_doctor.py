@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from engram import doctor
-from engram.brain import Brain
-from engram.cli import main
+from cortel import doctor
+from cortel.brain import Brain
+from cortel.cli import main
 
 
 def _kinds(report):

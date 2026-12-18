@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 # Relevance gate for vector-only search hits (no keyword match), per model:
 # (absolute cosine floor, margin over the memory's own baseline similarity to content-free
 # anchor queries; see database.BASELINE_ANCHORS). Models not listed get no gate;
-# ENGRAM_MIN_SIMILARITY overrides the absolute floor. Re-checked by tests/test_relevance.py.
+# CORTEL_MIN_SIMILARITY overrides the absolute floor. Re-checked by tests/test_relevance.py.
 #
 # paraphrase-multilingual-MiniLM-L12-v2 (default): calibrated on 18 EN/NL/mixed memories with
 # 24 paraphrased queries (EN, NL, cross-lingual, mixed; little or no keyword overlap) and 27

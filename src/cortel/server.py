@@ -13,10 +13,10 @@ try:  # mcp >= 2.0
 except ImportError:  # mcp 1.x
     from mcp.server.fastmcp import FastMCP as _Server
 
-from engram.brain import Brain
-from engram.config import Settings
-from engram.usage import logged, query_hash, usage_path
-from engram.watcher import VaultWatcher
+from cortel.brain import Brain
+from cortel.config import Settings
+from cortel.usage import logged, query_hash, usage_path
+from cortel.watcher import VaultWatcher
 
 log = logging.getLogger(__name__)
 
@@ -38,7 +38,7 @@ search_library searches separately ingested reference documents (PDFs, manuals, 
 and is never mixed into search_index. Use it only when a question needs those documents;
 distil durable takeaways into a memory with write_memory and the chunk's source as source_ref."""
 
-mcp = _Server("engram", instructions=INSTRUCTIONS)
+mcp = _Server("cortel", instructions=INSTRUCTIONS)
 
 STARTUP_JOIN_S = 15.0
 
@@ -177,7 +177,7 @@ def archive_memory(memory_id: str, reason: str) -> str:
 @logged(_usage_file, extras=_search_extras)
 def search_library(query: str, project: str | None = None, limit: int = 5) -> str:
     """Search the reference library: documents (PDF, HTML/web pages, Markdown, text) that the
-    user ingested with `engram ingest`. Separate from memories: it never
+    user ingested with `cortel ingest`. Separate from memories: it never
     returns memories and search_index never returns these. Each result is a ~60-word snippet
     with its source locator (`file.pdf#page=12`, `file.md#heading`, `URL#section`), document
     title and doc id; [] means nothing relevant. project is case-insensitive. Use only when a

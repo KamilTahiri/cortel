@@ -1,4 +1,4 @@
-"""`engram ui`: local, read-only dashboard over the vault.
+"""`cortel ui`: local, read-only dashboard over the vault.
 
 Standard library only (http.server), bound to 127.0.0.1. It reads the Markdown vault (the
 source of truth) and usage.jsonl directly: no embedding model, no SQLite writes, nothing on
@@ -20,10 +20,10 @@ from importlib import resources
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from engram.config import Settings
-from engram.models import Memory
-from engram.parser import ParseError, read_file
-from engram.usage import summarize, usage_path
+from cortel.config import Settings
+from cortel.models import Memory
+from cortel.parser import ParseError, read_file
+from cortel.usage import summarize, usage_path
 
 log = logging.getLogger(__name__)
 
@@ -179,12 +179,12 @@ class VaultView:
 
 
 def _page() -> bytes:
-    return resources.files("engram").joinpath("ui.html").read_bytes()
+    return resources.files("cortel").joinpath("ui.html").read_bytes()
 
 
 def make_handler(view: VaultView, usage_file: Path, port_ref: list[int]):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "engram-ui"
+        server_version = "cortel-ui"
         sys_version = ""
 
         def log_message(self, fmt, *args):  # keep the terminal quiet
@@ -275,7 +275,7 @@ def make_server(settings: Settings, port: int = DEFAULT_PORT) -> ThreadingHTTPSe
 def serve(settings: Settings, port: int = DEFAULT_PORT, open_browser: bool = True) -> None:
     httpd = make_server(settings, port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
-    print(f"Engram UI (read-only): {url}  (Ctrl+C to stop)", flush=True)
+    print(f"Cortel UI (read-only): {url}  (Ctrl+C to stop)", flush=True)
     if open_browser:
         threading.Timer(0.3, webbrowser.open, args=(url,)).start()
     try:

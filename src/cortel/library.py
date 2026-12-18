@@ -22,11 +22,11 @@ from pathlib import Path
 
 import numpy as np
 
-from engram.database import (CANDIDATES, RRF_K, Database, _MIN_KEYWORD_COVERAGE, _quote,
+from cortel.database import (CANDIDATES, RRF_K, Database, _MIN_KEYWORD_COVERAGE, _quote,
                                    build_fts_query, fts_terms, identifier_tokens)
-from engram.extract import (CONTENT_TYPES, KINDS, ExtractionError, anchor_at, chunk_marks, extract,
+from cortel.extract import (CONTENT_TYPES, KINDS, ExtractionError, anchor_at, chunk_marks, extract,
                                   windows)
-from engram.models import project_key, safe_dirname, utc_now
+from cortel.models import project_key, safe_dirname, utc_now
 
 log = logging.getLogger(__name__)
 
@@ -128,7 +128,7 @@ class Library:
     @staticmethod
     def fetch(url: str) -> tuple[bytes, str | None, str | None]:
         """GET a URL the user asked to ingest: (bytes, kind from Content-Type, charset)."""
-        req = urllib.request.Request(url, headers={"User-Agent": "engram-library/1.0",
+        req = urllib.request.Request(url, headers={"User-Agent": "cortel-library/1.0",
                                                    "Accept": "text/html,application/pdf,text/*;q=0.9"})
         with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - http(s) only, checked
             if urllib.parse.urlsplit(resp.geturl()).scheme not in ("http", "https"):
@@ -365,7 +365,7 @@ class Library:
             known = self.projects()
             projects = [p for p in known if project_key(p) == project_key(project)]
             if not projects:
-                avail = ", ".join(known) or "none (ingest with `engram ingest`)"
+                avail = ", ".join(known) or "none (ingest with `cortel ingest`)"
                 return {"results": [], "hint": f"No library documents for project {project!r}. "
                                                f"Library projects: {avail}."}
         where = f"d.project IN ({','.join('?' * len(projects))})" if projects else "1=1"

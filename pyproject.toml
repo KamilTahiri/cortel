@@ -3,8 +3,8 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "engram"
-version = "0.9.0"
+name = "cortel"
+version = "0.10.0"
 description = "Local, token-lean memory & decision-graph MCP server + desktop app for AI coding agents"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -33,26 +33,26 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "pillow>=10"]
-# The native window for `engram app` (Edge WebView2 on Windows). The MCP server and `engram ui`
-# never import it. pywin32 is only needed for `engram install-shortcut`.
+# The native window for `cortel app` (WebView2 on Windows, WebKit on macOS, GTK/Qt on Linux). The MCP
+# server and `cortel ui` never import it. pywin32 is only needed for `cortel install-shortcut` (Windows).
 desktop = ["pywebview>=5.3", "pywin32>=306; sys_platform == 'win32'"]
 
 [project.scripts]
-engram = "engram.cli:main"
+cortel = "cortel.cli:main"
 
 [project.gui-scripts]
 # Windowless launcher for the desktop app (no console flashes up on Windows).
-engram-app = "engram.cli:app_main"
+cortel-app = "cortel.cli:app_main"
 
 [project.urls]
-Homepage = "https://github.com/KamilTahiri/engram"
-Issues = "https://github.com/KamilTahiri/engram/issues"
+Homepage = "https://github.com/KamilTahiri/cortel"
+Issues = "https://github.com/KamilTahiri/cortel/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-engram = ["ui.html", "assets/brain-mark.png", "assets/brain-mark.ico"]
+cortel = ["ui.html", "assets/brain-mark.png", "assets/brain-mark.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

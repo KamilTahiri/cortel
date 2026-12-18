@@ -1,20 +1,23 @@
-"""`engram app` and `install-shortcut`: the read-only dashboard as a Windows desktop app.
+"""`cortel app` and `install-shortcut`: the read-only dashboard as a native desktop app.
 
-The app runs the same stdlib UI server as `engram ui` (127.0.0.1, ephemeral port, GET only) on a
-daemon thread and shows it in a native Edge WebView2 window through pywebview, an optional dependency
-(`pip install -e ".[desktop]"`). Nothing here is imported by the MCP server or by `engram ui`.
+The app runs the same stdlib UI server as `cortel ui` (127.0.0.1, ephemeral port, GET only) on a
+daemon thread and shows it in a native window through pywebview, an optional dependency
+(`pip install -e ".[desktop]"`): Edge WebView2 on Windows, WebKit on macOS, GTK or Qt WebKit on Linux.
+Nothing here is imported by the MCP server or by `cortel ui`.
 
-Windows touches, all through ctypes (no-ops elsewhere):
+Windows touches, all through ctypes and each behind `sys.platform == "win32"` (no-ops elsewhere):
 * an explicit AppUserModelID, so the window groups under the Start Menu/Desktop shortcut (same ID) and
   shows the brain icon in the taskbar instead of Python's, and can be pinned;
 * the brain .ico on the window (WM_SETICON small + big);
 * a dark/light native title bar (DWMWA_USE_IMMERSIVE_DARK_MODE) that follows the page's theme toggle;
-* one instance per user session: a second launch brings the open window to the front.
+* one instance per user session: a second launch brings the open window to the front;
+* Start Menu/Desktop .lnk shortcuts (`install-shortcut`, pywin32).
 
 The page's theme lives in localStorage, which is per origin, and the origin's port changes every launch.
-So the explicit theme choice is also kept in %LOCALAPPDATA%\\Engram\\desktop.json and handed to the
-page as `?theme=`; the WebView2 profile itself lives in %LOCALAPPDATA%\\Engram\\WebView2. A desktop.json
-left by the pre-rename app (%LOCALAPPDATA%\\SecondBrain) is copied over once, so the saved theme survives.
+So the explicit theme choice is also kept in desktop.json in `data_dir()` (%LOCALAPPDATA%\\Cortel on
+Windows) and handed to the page as `?theme=`; the web view's profile lives next to it in WebView2/. A
+desktop.json left by a pre-rename app (%LOCALAPPDATA%\\Engram or \\SecondBrain) is copied over once, so
+the saved theme survives.
 """
 
 from __future__ import annotations
@@ -26,16 +29,16 @@ import sys
 import threading
 from pathlib import Path
 
-from engram.config import ASSETS_DIR, PROJECT_ROOT, Settings, is_source_checkout
+from cortel.config import ASSETS_DIR, PROJECT_ROOT, Settings, is_source_checkout
 
 log = logging.getLogger(__name__)
 
-APP_ID = "Engram.Desktop.App"
-TITLE = "Engram"
+APP_ID = "Cortel.Desktop.App"
+TITLE = "Cortel"
 SIZE, MIN_SIZE = (1360, 860), (960, 640)
 ICON = ASSETS_DIR / "brain-mark.ico"
-INSTALL_HINT = ('The desktop app needs pywebview: install Engram with the [desktop] extra, e.g.  '
-                'uv tool install "engram[desktop] @ git+https://github.com/KamilTahiri/engram"')
+INSTALL_HINT = ('The desktop app needs pywebview: install Cortel with the [desktop] extra, e.g.  '
+                'uv tool install "cortel[desktop] @ git+https://github.com/KamilTahiri/cortel"')
 THEMES = ("dark", "light")
 BACKGROUND = {"dark": "#130E12", "light": "#FAF0F3"}  # ui.html --bg, so the window never flashes white
 _MUTEX_NAME = "Local\\" + APP_ID
@@ -59,7 +62,9 @@ THEME_WATCH_JS = """
 
 
 # ---------------------------------------------------------------------------------------------- state
-LEGACY_DIR_NAME = "SecondBrain"  # the app's folder before the rename to Engram
+# The app's folders before the renames to Engram (0.9) and Cortel, newest first. The desktop app was
+# Windows-only before Cortel, so there is nothing to migrate on other systems.
+LEGACY_DIR_NAMES = ("Engram", "SecondBrain")
 
 
 def _local_appdata() -> Path:
@@ -67,21 +72,38 @@ def _local_appdata() -> Path:
 
 
 def data_dir() -> Path:
-    return _local_appdata() / "Engram"
+    """Per-user app state: %LOCALAPPDATA%\\Cortel, ~/Library/Application Support/Cortel on macOS,
+    $XDG_CONFIG_HOME/cortel on Linux."""
+    if sys.platform == "win32":
+        return _local_appdata() / "Cortel"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Cortel"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")) / "cortel"
+
+
+def legacy_prefs_paths() -> list[Path]:
+    if sys.platform != "win32":
+        return []
+    return [_local_appdata() / name / "desktop.json" for name in LEGACY_DIR_NAMES]
 
 
 def migrate_legacy_prefs(dest: Path | None = None, legacy: Path | None = None) -> bool:
-    """Copy desktop.json from the pre-rename folder once (never overwrites, never deletes the old one)."""
+    """Copy desktop.json from the newest pre-rename folder once (never overwrites, never deletes the old
+    one)."""
     dest = dest or prefs_path()
-    legacy = legacy or _local_appdata() / LEGACY_DIR_NAME / "desktop.json"
-    if dest.exists() or load_theme(legacy) is None:
+    if dest.exists():
         return False
-    try:
-        save_theme(dest, load_theme(legacy))
-    except OSError:
-        log.warning("could not migrate %s", legacy)
-        return False
-    return True
+    for source in ([legacy] if legacy else legacy_prefs_paths()):
+        theme = load_theme(source)
+        if theme is None:
+            continue
+        try:
+            save_theme(dest, theme)
+        except OSError:
+            log.warning("could not migrate %s", source)
+            return False
+        return True
+    return False
 
 
 def webview_dir() -> Path:
@@ -110,7 +132,17 @@ def save_theme(path: Path, theme: str) -> None:
 
 
 def system_theme() -> str:
-    """Windows' app theme (AppsUseLightTheme), used until the page reports its own."""
+    """The OS app theme (Windows AppsUseLightTheme, macOS AppleInterfaceStyle), used until the page
+    reports its own. Dark elsewhere, which is also the page's default."""
+    if sys.platform == "darwin":
+        import subprocess
+
+        try:
+            out = subprocess.run(["defaults", "read", "-g", "AppleInterfaceStyle"], capture_output=True,
+                                 text=True, timeout=2)
+        except (OSError, subprocess.SubprocessError):
+            return "dark"
+        return "dark" if "dark" in out.stdout.lower() else "light"  # key absent = light mode
     if sys.platform != "win32":
         return "dark"
     try:
@@ -290,6 +322,8 @@ class Bridge:
 
 
 def _native_hwnd(window) -> int:
+    if sys.platform != "win32":
+        return 0  # no HWND: the icon and title bar are left to the OS and pywebview
     try:
         return int(window.native.Handle.ToInt64())
     except Exception:  # pywebview internals changed: look the window up by title instead
@@ -306,11 +340,11 @@ def run(settings: Settings, debug: bool = False, webview=None) -> int:
         focus_existing()
         return 0
 
-    from engram.ui import make_server
+    from cortel.ui import make_server
 
     set_app_user_model_id()
     httpd = make_server(settings, port=0)
-    server = threading.Thread(target=httpd.serve_forever, name="engram-ui", daemon=True)
+    server = threading.Thread(target=httpd.serve_forever, name="cortel-ui", daemon=True)
     server.start()
     prefs = prefs_path()
     migrate_legacy_prefs(prefs)
@@ -371,15 +405,29 @@ def pythonw_path() -> Path:
 
 
 def shortcut_spec(extra_args: list[str] | None = None) -> dict:
-    args = ["-m", "engram", *(extra_args or []), "app"]
+    args = ["-m", "cortel", *(extra_args or []), "app"]
     return {
         "target": str(pythonw_path()),
         "arguments": " ".join(f'"{a}"' if " " in a else a for a in args),
         "workdir": str(PROJECT_ROOT if is_source_checkout() else Path.home()),
         "icon": str(ICON),
-        "description": "Engram: read-only memory dashboard",
+        "description": "Cortel: read-only memory dashboard",
         "app_id": APP_ID,
     }
+
+
+def shortcut_unsupported_message(platform: str | None = None) -> str:
+    """What `install-shortcut` says outside Windows, where .lnk shortcuts do not exist."""
+    platform = platform or sys.platform
+    system = {"darwin": "macOS"}.get(platform, "Linux" if platform.startswith("linux") else platform)
+    lines = [f"install-shortcut creates Windows Start Menu/Desktop shortcuts; there is nothing to install on "
+             f"{system}.", "The desktop app works here too: run  cortel app  (needs the [desktop] extra)."]
+    if platform == "darwin":
+        lines.append("Tip: keep it in the Dock while it runs (right-click the icon > Options > Keep in Dock).")
+    elif platform.startswith("linux"):
+        lines.append("Tip: for a launcher entry, add ~/.local/share/applications/cortel.desktop with "
+                     "Exec=cortel-app and Type=Application.")
+    return "\n".join(lines)
 
 
 def shortcut_dirs(desktop: bool, start_menu: bool) -> list[Path]:

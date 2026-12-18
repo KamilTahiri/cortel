@@ -9,7 +9,7 @@ from pathlib import Path
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
 from watchdog.observers import Observer
 
-from engram.database import Database
+from cortel.database import Database
 
 log = logging.getLogger(__name__)
 

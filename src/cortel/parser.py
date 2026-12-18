@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from engram.models import Memory
+from cortel.models import Memory
 
 _DELIM = "---"
 

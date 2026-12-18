@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from engram.embeddings import HashEmbedder
-from engram.brain import Brain
-from engram.ui import make_server
-from engram.usage import record, usage_path
+from cortel.embeddings import HashEmbedder
+from cortel.brain import Brain
+from cortel.ui import make_server
+from cortel.usage import record, usage_path
 
 
 @pytest.fixture
@@ -101,7 +101,7 @@ def test_graph_nodes_edges_and_evolution(ui):
 
 
 def test_graph_dedupes_mutual_links_and_keeps_isolated_nodes(settings):
-    from engram.ui import VaultView
+    from cortel.ui import VaultView
     b = Brain(settings, embedder=HashEmbedder())
     a = b.write_memory("A", "decision", "p", "A.", "a")["id"]
     c = b.write_memory("C", "note", "p", "C.", "c", relates_to=[a])["id"]
@@ -114,7 +114,7 @@ def test_graph_dedupes_mutual_links_and_keeps_isolated_nodes(settings):
 
 
 def test_graph_of_an_empty_vault(settings):
-    from engram.ui import VaultView
+    from cortel.ui import VaultView
     settings.vault_dir.mkdir(parents=True, exist_ok=True)
     assert VaultView(settings.vault_dir).graph() == {"nodes": [], "edges": [], "dangling": 0, "unparseable": 0}
 
@@ -132,7 +132,7 @@ def test_bad_ids_hosts_and_methods_are_rejected(ui):
 def test_client_disconnects_are_silent(settings, capsys):
     """A reload that cancels a request must not print tracebacks (handler write or server error hook)."""
     import io
-    from engram.ui import make_handler
+    from cortel.ui import make_handler
     httpd = make_server(settings, port=0)
     try:
         Handler = make_handler(None, Path("usage.jsonl"), [httpd.server_address[1]])
@@ -164,9 +164,9 @@ def test_unparseable_files_are_listed_not_fatal(ui, settings):
 
 
 def test_ui_module_does_not_load_the_embedding_model_or_database():
-    code = ("import sys, engram.ui; "
-            "print(any(m in sys.modules for m in ('fastembed', 'engram.embeddings', "
-            "'engram.database', 'engram.server')))")
+    code = ("import sys, cortel.ui; "
+            "print(any(m in sys.modules for m in ('fastembed', 'cortel.embeddings', "
+            "'cortel.database', 'cortel.server')))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "False"
 
@@ -190,7 +190,7 @@ def _ratio(a: str, b: str) -> float:
 
 @pytest.mark.parametrize("selector", [":root", ':root[data-theme="dark"]'])
 def test_palette_text_pairs_meet_wcag_aa(selector):
-    css = (Path(__file__).parents[1] / "src" / "engram" / "ui.html").read_text(encoding="utf-8")
+    css = (Path(__file__).parents[1] / "src" / "cortel" / "ui.html").read_text(encoding="utf-8")
     t = _tokens(css, selector)
     texts = [k for k in ("text", "muted") if k in t]
     surfaces = [k for k in ("bg", "surface", "panel", "raised") if k in t]
@@ -207,7 +207,7 @@ def test_palette_text_pairs_meet_wcag_aa(selector):
 @pytest.mark.parametrize("selector", [":root", ':root[data-theme="dark"]'])
 def test_unified_theme_tints_meet_wcag_aa(selector):
     """The Graph tab shares the app palette now: badges, selected rows, hover fills and the rose accent."""
-    css = (Path(__file__).parents[1] / "src" / "engram" / "ui.html").read_text(encoding="utf-8")
+    css = (Path(__file__).parents[1] / "src" / "cortel" / "ui.html").read_text(encoding="utf-8")
     t = _tokens(css, selector)
     for fg, bg in [("plain-fg", "plain-bg"), ("accent-text", "accent-soft"), ("text", "accent-soft"), ("text", "hover"),
                    ("muted", "hover"), ("on-accent", "accent-fill")]:
@@ -221,7 +221,7 @@ def test_unified_theme_tints_meet_wcag_aa(selector):
 
 def test_memory_bodies_are_never_parsed_as_html():
     """Markdown is rendered with DOM nodes/textContent only, so a memory can't inject markup or script."""
-    page = (Path(__file__).parents[1] / "src" / "engram" / "ui.html").read_text(encoding="utf-8")
+    page = (Path(__file__).parents[1] / "src" / "cortel" / "ui.html").read_text(encoding="utf-8")
     script = page[page.index("<script>"):]
     for sink in ("innerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment"):
         assert not re.search(rf"\.{sink}\b\s*=|\.{sink}\s*\(|\b{sink}\b\s*\(", script), sink
@@ -263,18 +263,18 @@ def _png(data):
 
 
 def test_logo_is_a_clean_transparent_pink_mark():
-    """src/engram/assets/brain-mark.png is the RGBA master; the header (1x/2x/3x) and favicons embedded in the page are
+    """src/cortel/assets/brain-mark.png is the RGBA master; the header (1x/2x/3x) and favicons embedded in the page are
     renditions of it: transparent corners and one solid pink everywhere, so no white or grey fringe can show."""
     import base64
     import struct
 
     root = Path(__file__).parents[1]
-    master = (root / "src" / "engram" / "assets" / "brain-mark.png").read_bytes()
+    master = (root / "src" / "cortel" / "assets" / "brain-mark.png").read_bytes()
     w, h, ctype, _ = (*struct.unpack(">II", master[16:24]), master[25], None)
     assert (w, h, ctype) == (2048, 2048, 6)
-    assert not (root / "src" / "engram" / "assets" / "brain-mark.svg").exists()
+    assert not (root / "src" / "cortel" / "assets" / "brain-mark.svg").exists()
 
-    page = (root / "src" / "engram" / "ui.html").read_text(encoding="utf-8")
+    page = (root / "src" / "cortel" / "ui.html").read_text(encoding="utf-8")
     header = re.search(r"<!-- logo:header -->(.*?)<!-- /logo:header -->", page, re.S).group(1)
     icons = re.search(r"<!-- logo:favicon -->(.*?)<!-- /logo:favicon -->", page, re.S).group(1)
     assert 'id="brandMark"' in header and 'rel="icon"' in icons

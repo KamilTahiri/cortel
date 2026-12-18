@@ -3,9 +3,9 @@
 import json
 import threading
 
-from engram import server
-from engram.cli import main
-from engram.models import BODY_MAX_WORDS, SUMMARY_MAX_WORDS, length_warnings
+from cortel import server
+from cortel.cli import main
+from cortel.models import BODY_MAX_WORDS, SUMMARY_MAX_WORDS, length_warnings
 
 LONG_SUMMARY = " ".join(["word"] * (SUMMARY_MAX_WORDS + 5))
 LONG_BODY = " ".join(["body"] * (BODY_MAX_WORDS + 10))

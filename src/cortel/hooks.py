@@ -1,8 +1,8 @@
 """Opt-in Claude Code `Stop` hook: one end-of-session nudge to save lasting knowledge.
 
-`engram hook-stop` reads the hook payload on stdin and, at most once per
+`cortel hook-stop` reads the hook payload on stdin and, at most once per
 session, asks Claude to consider `write_memory` -- but only when the session was substantial
-(many tool calls, including file edits) and nothing was saved to engram yet. Trivial
+(many tool calls, including file edits) and nothing was saved to cortel yet. Trivial
 chats, Q&A and sessions that already saved a memory are never interrupted. No model, no
 database, no network: it only scans the transcript JSONL. Any problem means "stay silent".
 """
@@ -20,7 +20,7 @@ SAVE_TOOLS = ("write_memory", "supersede_memory", "update_memory", "archive_memo
 _STATE_TTL = 7 * 24 * 3600
 
 REASON = (
-    "Engram memory check (once per session): if this session produced a lasting *why* -- a "
+    "Cortel memory check (once per session): if this session produced a lasting *why* -- a "
     "decision and the alternatives rejected, a non-obvious root cause, or an environment/tooling "
     "gotcha that the repo itself does not record -- search_index first, then save it with "
     "write_memory/supersede_memory (with source_ref). If nothing qualifies, do not save anything "
@@ -29,7 +29,7 @@ REASON = (
 
 
 def scan_transcript(path: Path) -> tuple[int, bool, bool]:
-    """(tool calls, any file edit, any engram save) for a Claude Code transcript."""
+    """(tool calls, any file edit, any cortel save) for a Claude Code transcript."""
     calls, edited, saved = 0, False, False
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -45,7 +45,7 @@ def scan_transcript(path: Path) -> tuple[int, bool, bool]:
                 name = str(block.get("name", ""))
                 calls += 1
                 edited = edited or name in EDIT_TOOLS
-                # any MCP server key the user registered Engram under (mcp__<key>__write_memory, ...)
+                # any MCP server key the user registered Cortel under (mcp__<key>__write_memory, ...)
                 saved = saved or (name.startswith("mcp__") and name.rsplit("__", 1)[-1] in SAVE_TOOLS)
     return calls, edited, saved
 

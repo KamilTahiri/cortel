@@ -10,12 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from engram.brain import Brain
-from engram.cli import main as cli_main, rebuild
-from engram.config import DEFAULT_MODEL
-from engram.doctor import run as run_doctor
-from engram.embeddings import FastEmbedEmbedder, HashEmbedder
-from engram.extract import chunk_segments, extract_html, extract_markdown, windows
+from cortel.brain import Brain
+from cortel.cli import main as cli_main, rebuild
+from cortel.config import DEFAULT_MODEL
+from cortel.doctor import run as run_doctor
+from cortel.embeddings import FastEmbedEmbedder, HashEmbedder
+from cortel.extract import chunk_segments, extract_html, extract_markdown, windows
 
 
 def make_pdf(pages: list[str]) -> bytes:
@@ -195,7 +195,7 @@ def test_search_index_and_search_library_never_mix(hbrain, docs_dir):
 
 
 def test_mcp_tool(hbrain, docs_dir, monkeypatch):
-    from engram import server
+    from cortel import server
 
     monkeypatch.setattr(server, "_brain", hbrain)
     hbrain.library.ingest(str(docs_dir / "guide.md"), "Acme")
@@ -265,8 +265,8 @@ def test_rebuild_doctor_and_model_switch(settings, docs_dir):
 
 
 def test_cli_ingest_list_remove(settings, docs_dir, capsys, monkeypatch):
-    monkeypatch.setenv("ENGRAM_EMBEDDER", "hash")
-    monkeypatch.setenv("ENGRAM_LIBRARY", str(settings.library_path))
+    monkeypatch.setenv("CORTEL_EMBEDDER", "hash")
+    monkeypatch.setenv("CORTEL_LIBRARY", str(settings.library_path))
     base = ["--vault", str(settings.vault_dir), "--db", str(settings.db_path)]
     assert cli_main(base + ["ingest", str(docs_dir), "--project", "Acme"]) == 0
     lines = [json.loads(ln) for ln in capsys.readouterr().out.splitlines()]

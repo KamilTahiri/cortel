@@ -2,10 +2,10 @@
 
 import pytest
 
-from engram.brain import Brain
-from engram.database import BASELINE_ANCHORS
-from engram.embeddings import HashEmbedder
-from engram.models import normalize_type
+from cortel.brain import Brain
+from cortel.database import BASELINE_ANCHORS
+from cortel.embeddings import HashEmbedder
+from cortel.models import normalize_type
 
 
 def test_bug_alias_saves_as_bugfix(brain):

@@ -1,4 +1,4 @@
-"""Generate the fictional demo vault used for Engram's README demo and screenshots.
+"""Generate the fictional demo vault used for Cortel's README demo and screenshots.
 
     python scripts/make_demo_vault.py [output-dir]     (default: demo_vault/)
 
@@ -6,7 +6,7 @@ Four made-up projects (Lumen, Harbor, Tidepool, Quill) with 40 memories written 
 December 2026: a hub per project, `relates_to` links (a few across projects), `supersedes` chains
 that show how decisions evolved, and some archived dead ends. Every name, path and detail is
 invented. The output is deterministic (ids are hashes of fixed keys), so re-running only rewrites
-the same files. Point Engram at it with  engram --vault demo_vault --db demo.db app
+the same files. Point Cortel at it with  cortel --vault demo_vault --db demo.db app
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from engram.models import MEMORY_TYPES, Memory, safe_dirname, slugify  # noqa: E402
-from engram.parser import write_file  # noqa: E402
+from cortel.models import MEMORY_TYPES, Memory, safe_dirname, slugify  # noqa: E402
+from cortel.parser import write_file  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 

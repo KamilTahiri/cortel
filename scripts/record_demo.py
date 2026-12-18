@@ -29,8 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from engram.config import Settings  # noqa: E402
-from engram.ui import make_server  # noqa: E402
+from cortel.config import Settings  # noqa: E402
+from cortel.ui import make_server  # noqa: E402
 
 VAULT = ROOT / "demo_vault"
 GIF = ROOT / "assets" / "demo.gif"
@@ -209,7 +209,7 @@ def main() -> int:
     if not any(VAULT.rglob("*.md")):
         print("demo_vault/ is empty: run scripts/make_demo_vault.py first", file=sys.stderr)
         return 2
-    tmp = Path(tempfile.mkdtemp(prefix="engram-demo-"))
+    tmp = Path(tempfile.mkdtemp(prefix="cortel-demo-"))
     frames = tmp / "frames"
     frames.mkdir()
     httpd, url = serve(tmp)

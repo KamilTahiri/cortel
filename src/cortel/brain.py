@@ -6,13 +6,13 @@ import difflib
 import logging
 from pathlib import Path
 
-from engram.config import Settings
-from engram.database import Database
-from engram.embeddings import Embedder, make_embedder
-from engram.library import Library
-from engram.models import (ID_RE, MEMORY_TYPES, Memory, length_warnings, new_id, normalize_type,
+from cortel.config import Settings
+from cortel.database import Database
+from cortel.embeddings import Embedder, make_embedder
+from cortel.library import Library
+from cortel.models import (ID_RE, MEMORY_TYPES, Memory, length_warnings, new_id, normalize_type,
                                  project_key, safe_dirname, slugify, utc_now)
-from engram.parser import ParseError, read_file, write_file
+from cortel.parser import ParseError, read_file, write_file
 
 log = logging.getLogger(__name__)
 

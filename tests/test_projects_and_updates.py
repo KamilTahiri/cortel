@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from engram.parser import read_raw
+from cortel.parser import read_raw
 
 
 def _ids(results):

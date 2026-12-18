@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from engram.embeddings import HashEmbedder
+from cortel.embeddings import HashEmbedder
 
 
 @pytest.fixture

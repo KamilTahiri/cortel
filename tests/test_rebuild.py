@@ -1,5 +1,5 @@
-from engram.brain import Brain
-from engram.cli import rebuild
+from cortel.brain import Brain
+from cortel.cli import rebuild
 
 
 def _snapshot(brain):
@@ -46,8 +46,8 @@ def test_cli_rebuild_command(settings, embedder, monkeypatch, capsys):
     brain = Brain(settings, embedder=embedder)
     brain.write_memory("Only memory", "note", "p", "s", "b")
     brain.close()
-    monkeypatch.setenv("ENGRAM_EMBEDDER", "hash")
-    from engram.cli import main
+    monkeypatch.setenv("CORTEL_EMBEDDER", "hash")
+    from cortel.cli import main
 
     assert main(["--vault", str(settings.vault_dir), "--db", str(settings.db_path), "rebuild"]) == 0
     assert '"nodes": 1' in capsys.readouterr().out

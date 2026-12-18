@@ -1,4 +1,4 @@
-"""`engram doctor`: deterministic, read-only health check of vault, library + index.
+"""`cortel doctor`: deterministic, read-only health check of vault, library + index.
 
 Opens memory.db read-only and never loads the embedding model. With `fix=True` only strictly
 safe repairs are applied: lower-casing `status`/`type` values in the frontmatter text, and an
@@ -16,9 +16,9 @@ from collections import defaultdict
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from engram.config import Settings
-from engram.models import Memory, length_warnings, project_key
-from engram.parser import ParseError, content_hash, read_file, read_raw
+from cortel.config import Settings
+from cortel.models import Memory, length_warnings, project_key
+from cortel.parser import ParseError, content_hash, read_file, read_raw
 
 _SHA_RE = re.compile(r"^[0-9a-f]{7,40}$")
 _LINE_SUFFIX = re.compile(r"(?:#L\d+(?:-L?\d+)?|:\d+(?:[-:]\d+)?)$")
@@ -144,7 +144,7 @@ def _check_lengths(files: list[_File]) -> list[Issue]:
 
 def _check_index(files: list[_File], conn: sqlite3.Connection | None) -> list[Issue]:
     if conn is None:
-        return [Issue("no_index", "memory.db", "index missing: run `engram rebuild`")]
+        return [Issue("no_index", "memory.db", "index missing: run `cortel rebuild`")]
     issues = []
     nodes = {r["id"]: r for r in conn.execute("SELECT id, filepath, content_hash FROM nodes")}
     by_rel = {f.rel: f for f in files}
@@ -184,12 +184,12 @@ def _check_index(files: list[_File], conn: sqlite3.Connection | None) -> list[Is
     for table in ("nodes_fts", "nodes_vec"):
         if table in counts and counts[table] != counts["nodes"]:
             issues.append(Issue("row_count_mismatch", table,
-                                f"{counts[table]} rows vs {counts['nodes']} nodes: run `engram rebuild`"))
+                                f"{counts[table]} rows vs {counts['nodes']} nodes: run `cortel rebuild`"))
     orphan_edges = conn.execute(
         "SELECT count(*) FROM edges WHERE source_id NOT IN (SELECT id FROM nodes)").fetchone()[0]
     if orphan_edges:
         issues.append(Issue("row_count_mismatch", "edges",
-                            f"{orphan_edges} edges from missing nodes: run `engram rebuild`"))
+                            f"{orphan_edges} edges from missing nodes: run `cortel rebuild`"))
     return issues
 
 
@@ -224,7 +224,7 @@ def _check_library(settings: Settings, conn: sqlite3.Connection | None) -> list[
     """Library folder vs. its index tables. Never touches the memory tables."""
     import hashlib
 
-    from engram.library import scan_library
+    from cortel.library import scan_library
 
     root = settings.library_path
     disk, errors = scan_library(root)
@@ -256,20 +256,20 @@ def _check_library(settings: Settings, conn: sqlite3.Connection | None) -> list[
     fts = conn.execute("SELECT count(*) FROM docs_fts").fetchone()[0]
     if fts != chunks:
         issues.append(Issue("row_count_mismatch", "docs_fts",
-                            f"{fts} rows vs {chunks} chunks: run `engram rebuild`"))
+                            f"{fts} rows vs {chunks} chunks: run `cortel rebuild`"))
     try:
         vecs = conn.execute("SELECT count(*) FROM docs_vec").fetchone()[0]
         want = conn.execute("SELECT coalesce(sum(n_vec), 0) FROM docs_chunks").fetchone()[0]
         if vecs != want:
             issues.append(Issue("row_count_mismatch", "docs_vec",
-                                f"{vecs} vectors vs {want} expected: run `engram rebuild`"))
+                                f"{vecs} vectors vs {want} expected: run `cortel rebuild`"))
     except sqlite3.Error:
         pass  # vec0 table without the extension loaded
     orphans = conn.execute(
         "SELECT count(*) FROM docs_chunks WHERE doc_id NOT IN (SELECT id FROM docs)").fetchone()[0]
     if orphans:
         issues.append(Issue("row_count_mismatch", "docs_chunks",
-                            f"{orphans} chunks of missing documents: run `engram rebuild`"))
+                            f"{orphans} chunks of missing documents: run `cortel rebuild`"))
     return issues
 
 
@@ -340,7 +340,7 @@ def fix(settings: Settings, issues: list[Issue], embedder=None) -> list[str]:
     need_vault = done or any(i.kind in INDEX_KINDS for i in issues)
     need_library = any(i.kind in LIBRARY_KINDS for i in issues)
     if need_vault or need_library:
-        from engram.brain import Brain
+        from cortel.brain import Brain
 
         brain = Brain(settings, embedder=embedder)
         try:

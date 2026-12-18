@@ -19,9 +19,9 @@ from typing import Iterator
 
 import numpy as np
 
-from engram.embeddings import Embedder
-from engram.models import Memory, project_key, utc_now
-from engram.parser import ParseError, read_file
+from cortel.embeddings import Embedder
+from cortel.models import Memory, project_key, utc_now
+from cortel.parser import ParseError, read_file
 
 log = logging.getLogger(__name__)
 
@@ -182,7 +182,7 @@ class _NumpyVecStore:
 
 
 def _load_sqlite_vec(conn: sqlite3.Connection) -> bool:
-    if os.environ.get("ENGRAM_VECTOR_BACKEND", "").lower() == "numpy":
+    if os.environ.get("CORTEL_VECTOR_BACKEND", "").lower() == "numpy":
         return False
     try:
         import sqlite_vec

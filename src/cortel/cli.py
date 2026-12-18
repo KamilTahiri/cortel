@@ -1,4 +1,4 @@
-"""Engram command line: `engram [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|hook-stop|ingest|ingest-list|ingest-remove]`."""
+"""Cortel command line: `cortel [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|hook-stop|ingest|ingest-list|ingest-remove]`."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from engram.config import Settings
+from cortel.config import Settings
 
 
 def _settings(args: argparse.Namespace) -> Settings:
@@ -33,7 +33,7 @@ def rebuild(settings: Settings, embedder=None) -> dict:
     """Clear and repopulate the index from the Markdown vault in one transaction inside the
     existing memory.db, so it works while MCP servers have the file open (Windows can't
     delete an open file). Only an unreadable/corrupt database file is deleted and recreated."""
-    from engram.brain import Brain
+    from cortel.brain import Brain
 
     start = time.perf_counter()
     try:
@@ -53,8 +53,8 @@ def rebuild(settings: Settings, embedder=None) -> dict:
 
 
 def _expand_sources(sources: list[str]) -> list[str]:
-    from engram.extract import KINDS
-    from engram.library import is_url
+    from cortel.extract import KINDS
+    from cortel.library import is_url
 
     out = []
     for src in sources:
@@ -89,9 +89,9 @@ def _ingest(brain, args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="engram", description=__doc__)
-    parser.add_argument("--vault", help="vault directory (overrides ENGRAM_VAULT)")
-    parser.add_argument("--db", help="SQLite path (overrides ENGRAM_DB)")
+    parser = argparse.ArgumentParser(prog="cortel", description=__doc__)
+    parser.add_argument("--vault", help="vault directory (overrides CORTEL_VAULT)")
+    parser.add_argument("--db", help="SQLite path (overrides CORTEL_DB)")
     parser.add_argument("-v", "--verbose", action="store_true")
     sub = parser.add_subparsers(dest="command")
     sub.add_parser("serve", help="run the MCP server over stdio (default)")
@@ -143,47 +143,48 @@ def main(argv: list[str] | None = None) -> int:
 
     if command == "serve":
         if args.vault:
-            os.environ["ENGRAM_VAULT"] = str(settings.vault_dir)
+            os.environ["CORTEL_VAULT"] = str(settings.vault_dir)
         if args.db:
-            os.environ["ENGRAM_DB"] = str(settings.db_path)
-        from engram.server import run
+            os.environ["CORTEL_DB"] = str(settings.db_path)
+        from cortel.server import run
 
         run()
         return 0
 
     if command == "stats" and not args.index:
-        from engram.usage import format_summary, summarize, usage_path
+        from cortel.usage import format_summary, summarize, usage_path
 
         summary = summarize(usage_path(settings.db_path))
         print(json.dumps(summary, indent=2) if args.json else format_summary(summary))
         return 0
 
     if command == "hook-stop":
-        from engram.hooks import run_stop_hook
+        from cortel.hooks import run_stop_hook
 
         return run_stop_hook(settings.db_path.parent / ".hook_state")
 
     if command == "ui":
-        from engram.ui import serve
+        from cortel.ui import serve
 
         serve(settings, port=args.port, open_browser=not args.no_browser)
         return 0
 
     if command == "app":
-        from engram.desktop import report, run as run_app
+        from cortel.desktop import report, run as run_app
 
         try:
             return run_app(settings, debug=args.debug)
         except Exception as exc:  # under pythonw.exe a traceback would vanish: show it
             logging.getLogger(__name__).exception("desktop app failed")
-            report(f"Engram could not start: {type(exc).__name__}: {exc}")
+            report(f"Cortel could not start: {type(exc).__name__}: {exc}")
             return 1
 
     if command == "install-shortcut":
+        from cortel.desktop import install_shortcuts, shortcut_unsupported_message
+
         if sys.platform != "win32":
-            print("error: install-shortcut is Windows-only", file=sys.stderr)
-            return 2
-        from engram.desktop import install_shortcuts
+            print(shortcut_unsupported_message())
+            return 0
 
         extra = [x for flag, val in (("--vault", args.vault), ("--db", args.db)) if val
                  for x in (flag, str(Path(val).expanduser().resolve()))]
@@ -192,7 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if command == "doctor":
-        from engram.doctor import format_report, run as run_doctor
+        from cortel.doctor import format_report, run as run_doctor
 
         report = run_doctor(settings, repo=Path(args.repo).expanduser() if args.repo else None,
                             project=args.project, apply_fixes=args.fix)
@@ -203,14 +204,14 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(rebuild(settings), indent=2))
         return 0
 
-    from engram.brain import Brain
+    from cortel.brain import Brain
 
     brain = Brain(settings)
     try:
         if command == "sync":
             print(json.dumps(brain.sync(), indent=2))
         elif command == "stats":
-            from engram.usage import format_summary, summarize, usage_path
+            from cortel.usage import format_summary, summarize, usage_path
 
             summary = summarize(usage_path(settings.db_path))
             print(format_summary(summary))
@@ -248,5 +249,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def app_main() -> int:
-    """`engram-app` (a windowless gui-script): `engram [--vault ...] [--db ...] app`."""
+    """`cortel-app` (a windowless gui-script): `cortel [--vault ...] [--db ...] app`."""
     return main([*sys.argv[1:], "app"])

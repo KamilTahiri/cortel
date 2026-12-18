@@ -2,9 +2,9 @@ import shutil
 from pathlib import Path
 
 from conftest import wait_for
-from engram.models import Memory
-from engram.parser import write_file
-from engram.watcher import VaultWatcher
+from cortel.models import Memory
+from cortel.parser import write_file
+from cortel.watcher import VaultWatcher
 
 
 class CountingEmbedder:
