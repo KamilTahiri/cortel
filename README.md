@@ -350,6 +350,13 @@ window through pywebview (1360×860, minimum 960×640): Edge WebView2 on Windows
 WebKit on Linux. Closing the window stops the server and the process. The page remembers your theme on every
 OS (in `desktop.json`: `~/Library/Application Support/Cortel` on macOS, `~/.config/cortel` on Linux).
 
+**Open file / Reveal in folder** (Memories tab, desktop app only): open the memory's `.md` file in your default
+editor, or show it selected in Explorer, Finder or your Linux file manager. These two actions exist only on the
+app's pywebview bridge, never as HTTP routes: the UI server stays GET-only and `cortel ui` in a browser doesn't
+show them. The page sends a memory id, never a path. The file is looked up in the vault when you click and
+opened only if, with symlinks and junctions resolved, it is a `.md` file inside the vault folder, and only while
+the window still shows Cortel's own page.
+
 On Windows, start *Cortel* from the Start Menu, the Desktop or a pinned taskbar icon: the shortcut runs the
 installed environment's `pythonw.exe -m cortel app`, so no console window opens. Windows-only touches (all
 skipped on other systems):

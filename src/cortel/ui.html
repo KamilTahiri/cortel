@@ -115,7 +115,7 @@ main { padding: 20px; }
 .detail { padding: 28px 36px 36px; min-height: 320px; }
 .dhead { display: flex; gap: 16px; align-items: flex-start; justify-content: space-between; }
 .dhead h1 { font-size: var(--fs-xl); line-height: 1.25; margin: 0; overflow-wrap: anywhere; letter-spacing: -.015em; font-weight: 700; }
-.dactions { display: flex; gap: 6px; flex: none; }
+.dactions { display: flex; gap: 6px; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; }
 .props { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 32px; margin: 18px 0 0; padding: 10px 0;
   border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .prop { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 12px; align-items: baseline; padding: 4px 0; min-width: 0; }
@@ -439,6 +439,8 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     copy: ["M9 9h11v11H9z", "M5 15H4V4h11v1"],
     check: ["M20 6 9 17l-5-5"],
     back: ["M15 18l-6-6 6-6"],
+    file: ["M14 3H6v18h12V7z", "M14 3v4h4", "M9 13h6", "M9 17h6"],
+    folder: ["M3 6h6l2 2h10v11H3z"],
   };
 
   // ---------------------------------------------------------------- theme
@@ -479,6 +481,28 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       timer = setTimeout(() => {
         btn.classList.remove("copied", "failed"); icon.replaceChildren(svg(ICONS.copy)); text.textContent = label;
       }, 1700);
+    });
+    return btn;
+  }
+
+  // Desktop app only: pywebview injects window.pywebview.api; a browser (`cortel ui`) never has it, and the
+  // HTTP server has no route for these actions.
+  const desktopApi = () => (window.pywebview && window.pywebview.api && window.pywebview.api.open_memory)
+    ? window.pywebview.api : null;
+  function nativeButton(label, icon, title, call) {
+    const text = el("span", { text: label });
+    const btn = el("button", { class: "btn", type: "button", title }, el("span", {}, svg(icon)), text);
+    let timer = null;
+    btn.addEventListener("click", async () => {
+      clearTimeout(timer);
+      let res;
+      try { res = await call(); } catch (e) { res = { ok: false, error: String(e && e.message || e) }; }
+      btn.classList.toggle("failed", !(res && res.ok));
+      if (!(res && res.ok)) {
+        const why = (res && res.error) || "unknown error";
+        text.textContent = "Failed"; btn.title = why; $("live").textContent = `${label} failed: ${why}`;
+        timer = setTimeout(() => { btn.classList.remove("failed"); text.textContent = label; btn.title = title; }, 4000);
+      }
     });
     return btn;
   }
@@ -674,6 +698,11 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       el("div", { class: "dhead" }, el("h1", { text: m.title }),
         el("div", { class: "dactions" },
           el("button", { class: "btn", type: "button", title: "Focus this memory in the Graph tab", onclick: () => go(`#/graph/${m.id}`) }, "Show in graph"),
+          ...(desktopApi() ? [
+            nativeButton("Open file", ICONS.file, "Open the Markdown file in your default editor",
+              () => desktopApi().open_memory(m.id)),
+            nativeButton("Reveal", ICONS.folder, "Show the file in your file manager",
+              () => desktopApi().reveal_memory(m.id))] : []),
           copyButton(() => m.id, "Copy id"))),
       el("dl", { class: "props" },
         prop("Status", el("span", { class: "badges" }, statusBadge(m.status))),
@@ -1373,6 +1402,7 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () =>
     go(TAB_HASH[t.dataset.view] || (state.selected ? `#/memory/${state.selected}` : "#/"))));
   window.addEventListener("hashchange", route);
+  window.addEventListener("pywebviewready", () => { if (state.selected) renderDetail(); });
   document.addEventListener("keydown", (e) => {
     if (e.target.matches("input, select, textarea")) { if (e.key === "Escape") e.target.blur(); return; }
     if (state.view === "graph" && !e.ctrlKey && !e.metaKey && !e.altKey && Graph.key(e)) return;

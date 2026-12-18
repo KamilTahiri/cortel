@@ -13,6 +13,10 @@ Windows touches, all through ctypes and each behind `sys.platform == "win32"` (n
 * one instance per user session: a second launch brings the open window to the front;
 * Start Menu/Desktop .lnk shortcuts (`install-shortcut`, pywin32).
 
+"Open file" and "Reveal in folder" (Memories tab) exist only here, as methods of the pywebview bridge,
+never as HTTP routes: the UI server stays read-only and GET-only, and `cortel ui` in a browser has no
+way to reach them. The page passes a memory id, never a path; see `FileActions`.
+
 The page's theme lives in localStorage, which is per origin, and the origin's port changes every launch.
 So the explicit theme choice is also kept in desktop.json in `data_dir()` (%LOCALAPPDATA%\\Cortel on
 Windows) and handed to the page as `?theme=`; the web view's profile lives next to it in WebView2/. A
@@ -25,9 +29,11 @@ from __future__ import annotations
 import json
 import logging
 import os
+import subprocess
 import sys
 import threading
 from pathlib import Path
+from typing import Callable
 
 from cortel.config import ASSETS_DIR, PROJECT_ROOT, Settings, is_source_checkout
 
@@ -309,16 +315,158 @@ def import_webview():
     return webview
 
 
+# ---------------------------------------------------------------------------------------------- files
+class FileActions:
+    """Open a memory's Markdown file in the default app, or show it in the OS file manager.
+
+    Containment: the page sends a memory *id* (checked against the id pattern); the file is looked up
+    by scanning the vault at click time, then resolved with every symlink/junction followed and
+    accepted only if it is a `.md` file inside the resolved vault folder (case-insensitive where the
+    file system is). Calls are refused unless the window still shows our own loopback page."""
+
+    def __init__(self, vault_dir: Path, origin_ok: Callable[[], bool] = lambda: True,
+                 opener: Callable[[Path], None] | None = None, revealer: Callable[[Path], None] | None = None):
+        from cortel.ui import VaultView
+
+        self.vault_dir = Path(vault_dir)
+        self._view = VaultView(self.vault_dir)
+        self._origin_ok = origin_ok
+        self._open = opener or open_path
+        self._reveal = revealer or reveal_path
+
+    def resolve(self, memory_id) -> Path:
+        from cortel.models import ID_RE
+
+        if not isinstance(memory_id, str) or not ID_RE.match(memory_id):
+            raise ValueError("not a memory id")
+        rel = next((r for r, m in self._view._scan()[0] if m.id == memory_id), None)
+        if rel is None:
+            raise ValueError(f"{memory_id} is not in the vault (moved or deleted?)")
+        return contained(self.vault_dir, self.vault_dir / rel)
+
+    def _run(self, memory_id, action: Callable[[Path], None]) -> dict:
+        if not self._origin_ok():
+            return {"ok": False, "error": "refused: the window is not showing Cortel"}
+        try:
+            path = self.resolve(memory_id)
+            action(path)
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            log.info("file action for %r failed: %s", memory_id, exc)
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True}
+
+    def open(self, memory_id) -> dict:
+        return self._run(memory_id, self._open)
+
+    def reveal(self, memory_id) -> dict:
+        return self._run(memory_id, self._reveal)
+
+
+def contained(vault: Path, candidate: Path) -> Path:
+    """`candidate` resolved, if it is an existing .md file inside `vault` (also resolved); else ValueError."""
+    root = vault.resolve(strict=True)
+    try:
+        path = candidate.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("file not found") from exc
+    norm = os.path.normcase
+    try:
+        inside = norm(os.path.commonpath([str(root), str(path)])) == norm(str(root))
+    except ValueError:  # different drives
+        inside = False
+    if not inside or path == root:
+        raise ValueError("refused: the file is outside the vault")
+    if sys.platform == "win32" and str(path).startswith("\\") and not str(root).startswith("\\"):
+        raise ValueError("refused: network or device path")
+    if path.suffix.lower() != ".md" or not path.is_file():
+        raise ValueError("refused: not a Markdown file")
+    return path
+
+
+def _spawn(args: list[str]) -> None:
+    subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+
+
+def open_path(path: Path) -> None:
+    """The OS default app for .md files. Argument lists only, never a shell string."""
+    if sys.platform == "win32":
+        try:
+            os.startfile(str(path))  # noqa: S606 (the documented "open with default app" call)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1155:  # ERROR_NO_ASSOCIATION
+                raise OSError("no app is set to open .md files: pick one in Settings > Apps > Default apps, "
+                              "or use Reveal in folder") from exc
+            raise
+    elif sys.platform == "darwin":
+        _spawn(["open", str(path)])  # absolute path: cannot be read as an option
+    else:
+        _spawn(["xdg-open", str(path)])
+
+
+def reveal_path(path: Path) -> None:
+    """Show the file selected in the OS file manager."""
+    if sys.platform == "win32":
+        _reveal_windows(path)
+    elif sys.platform == "darwin":
+        _spawn(["open", "-R", str(path)])
+    else:
+        # freedesktop FileManager1 (Nautilus, Dolphin, Nemo, Thunar...) selects the file; else open the folder.
+        uri = path.as_uri()
+        try:
+            subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+                            "--object-path", "/org/freedesktop/FileManager1",
+                            "--method", "org.freedesktop.FileManager1.ShowItems", f"['{uri}']", ""],
+                           check=True, capture_output=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            _spawn(["xdg-open", str(path.parent)])
+
+
+def _reveal_windows(path: Path) -> None:
+    """SHOpenFolderAndSelectItems: unlike `explorer /select,<path>` it copes with commas and quotes."""
+    import ctypes
+    from ctypes import wintypes
+
+    shell32, ole32 = ctypes.WinDLL("shell32"), ctypes.WinDLL("ole32")
+    shell32.ILCreateFromPathW.argtypes = [wintypes.LPCWSTR]
+    shell32.ILCreateFromPathW.restype = ctypes.c_void_p
+    shell32.SHOpenFolderAndSelectItems.argtypes = [ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p, wintypes.DWORD]
+    shell32.SHOpenFolderAndSelectItems.restype = ctypes.c_long
+    shell32.ILFree.argtypes = [ctypes.c_void_p]
+    ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    initialized = ole32.CoInitializeEx(None, 0x2) in (0, 1)  # COINIT_APARTMENTTHREADED; S_OK or S_FALSE
+    try:
+        pidl = shell32.ILCreateFromPathW(str(path))
+        if not pidl:
+            raise OSError(f"cannot address {path}")
+        try:
+            hr = shell32.SHOpenFolderAndSelectItems(pidl, 0, None, 0)
+        finally:
+            shell32.ILFree(pidl)
+        if hr < 0:
+            raise OSError(f"Explorer refused to show the file (HRESULT 0x{hr & 0xFFFFFFFF:08X})")
+    finally:
+        if initialized:
+            ole32.CoUninitialize()
+
+
 # ---------------------------------------------------------------------------------------------- app
 class Bridge:
     """Exposed to the page as `window.pywebview.api` (public methods only)."""
 
-    def __init__(self, on_theme):
+    def __init__(self, on_theme, files: FileActions | None = None):
         self._on_theme = on_theme
+        self._files = files
 
     def set_theme(self, theme: str, saved: str = "") -> None:
         if theme in THEMES:
             self._on_theme(theme, saved if saved in THEMES else None)
+
+    def open_memory(self, memory_id: str) -> dict:
+        return self._files.open(memory_id) if self._files else {"ok": False, "error": "not available"}
+
+    def reveal_memory(self, memory_id: str) -> dict:
+        return self._files.reveal(memory_id) if self._files else {"ok": False, "error": "not available"}
 
 
 def _native_hwnd(window) -> int:
@@ -367,8 +515,19 @@ def run(settings: Settings, debug: bool = False, webview=None) -> int:
             except OSError:
                 log.warning("could not save the theme to %s", prefs)
 
-    window = webview.create_window(
-        TITLE, page_url(httpd.server_address[1], saved), js_api=Bridge(on_theme),
+    origin = f"http://127.0.0.1:{httpd.server_address[1]}/"
+    holder: dict = {}
+
+    def origin_ok() -> bool:
+        try:
+            url = holder["window"].get_current_url() or ""
+        except Exception:
+            return False
+        return url.startswith(origin)
+
+    files = FileActions(settings.vault_dir, origin_ok)
+    window = holder["window"] = webview.create_window(
+        TITLE, page_url(httpd.server_address[1], saved), js_api=Bridge(on_theme, files),
         width=SIZE[0], height=SIZE[1], min_size=MIN_SIZE, background_color=BACKGROUND[initial],
         text_select=True)
 

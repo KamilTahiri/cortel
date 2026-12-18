@@ -144,7 +144,7 @@ def test_saved_theme_is_handed_to_the_page_and_bridge_persists_choices(app_env, 
     bridge.set_theme("light", "")  # system theme followed, no explicit choice: nothing saved
     bridge.set_theme("evil", "evil")
     assert desktop.load_theme(prefs) == "dark"
-    assert [k for k in vars(type(bridge)) if not k.startswith("_")] == ["set_theme"]
+    assert [k for k in vars(type(bridge)) if not k.startswith("_")] == ["set_theme", "open_memory", "reveal_memory"]
 
 
 def test_load_theme_ignores_bad_files(tmp_path):
@@ -230,3 +230,106 @@ def test_write_shortcut_round_trips_with_app_user_model_id(tmp_path):
         assert store.GetValue(pscon.PKEY_AppUserModel_ID).GetValue() == desktop.APP_ID
     finally:
         pythoncom.CoUninitialize()
+
+
+# ------------------------------------------------------------------------------------------ open / reveal
+from cortel.models import Memory  # noqa: E402
+from cortel.parser import write_file  # noqa: E402
+
+
+def _vault(tmp_path):
+    vault = tmp_path / "vault"
+    mem = Memory(id="dec_abc123", title="T", type="decision", project="P", status="active",
+                 created="2026-01-01T00:00:00Z", updated="2026-01-01T00:00:00Z", summary="s", body="b")
+    path = vault / "P" / "dec_abc123_t.md"
+    write_file(path, mem)
+    return vault, path
+
+
+def _actions(vault, origin=True):
+    calls = []
+    fa = desktop.FileActions(vault, lambda: origin, opener=lambda p: calls.append(("open", p)),
+                             revealer=lambda p: calls.append(("reveal", p)))
+    return fa, calls
+
+
+def test_open_and_reveal_resolve_the_id_inside_the_vault(tmp_path):
+    vault, path = _vault(tmp_path)
+    fa, calls = _actions(vault)
+    assert fa.open("dec_abc123") == {"ok": True} and fa.reveal("dec_abc123") == {"ok": True}
+    assert calls == [("open", path.resolve()), ("reveal", path.resolve())]
+
+
+@pytest.mark.parametrize("bad", ["../../etc/passwd", "C:\\Windows\\win.ini", "dec_abc123/../x", "", None, 42,
+                                 "dec_zzz999", "dec_abc1234"])
+def test_anything_but_a_known_id_is_refused(tmp_path, bad):
+    vault, _ = _vault(tmp_path)
+    fa, calls = _actions(vault)
+    res = fa.open(bad)
+    assert res["ok"] is False and calls == []
+
+
+def test_refused_when_the_window_left_our_page(tmp_path):
+    vault, _ = _vault(tmp_path)
+    fa, calls = _actions(vault, origin=False)
+    assert fa.reveal("dec_abc123") == {"ok": False, "error": "refused: the window is not showing Cortel"}
+    assert calls == []
+
+
+def test_containment_rejects_outside_files_and_symlinks(tmp_path):
+    vault, path = _vault(tmp_path)
+    outside = tmp_path / "secret.md"
+    outside.write_text("x", encoding="utf-8")
+    assert desktop.contained(vault, path) == path.resolve()
+    for bad in (outside, vault / ".." / "secret.md", vault, vault / "P"):
+        with pytest.raises(ValueError):
+            desktop.contained(vault, bad)
+    (vault / "notes.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="Markdown"):
+        desktop.contained(vault, vault / "notes.txt")
+    if sys.platform == "win32":  # same file, different case: still inside
+        assert desktop.contained(Path(str(vault).upper()), path) == path.resolve()
+    link = vault / "P" / "dec_def456_link.md"
+    try:
+        link.symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks need Developer Mode or admin rights on Windows")
+    with pytest.raises(ValueError, match="outside"):
+        desktop.contained(vault, link)
+
+
+def test_the_bridge_is_wired_in_the_app_and_checks_the_origin(app_env, settings):
+    fake = _FakeWebview()
+    assert desktop.run(settings, webview=fake) == 0
+    bridge = fake.window_args["js_api"]
+    url = fake.window_args["url"]
+    assert bridge.open_memory("dec_000000")["ok"] is False  # the fake window has no URL: refused
+    fake.window.get_current_url = lambda: "https://evil.example/"
+    assert "refused" in bridge.reveal_memory("dec_000000")["error"]
+    fake.window.get_current_url = lambda: url
+    assert "not in the vault" in bridge.reveal_memory("dec_000000")["error"]
+    assert desktop.Bridge(lambda *a: None).open_memory("x") == {"ok": False, "error": "not available"}
+
+
+def test_no_http_route_exposes_file_actions(settings):
+    from cortel.ui import make_server
+    import threading
+
+    httpd = make_server(settings, port=0)
+    t = threading.Thread(target=httpd.serve_forever, daemon=True)
+    t.start()
+    try:
+        host = f"127.0.0.1:{httpd.server_address[1]}"
+        for method, path in (("GET", "/api/open_memory?id=dec_abc123"), ("GET", "/api/reveal_memory?id=x"),
+                             ("POST", "/api/open_memory")):
+            c = http.client.HTTPConnection(host, timeout=5)
+            c.request(method, path)
+            assert c.getresponse().status in (404, 405)
+            c.close()
+        c = http.client.HTTPConnection(host, timeout=5)
+        c.request("GET", "/")
+        page = c.getresponse().read().decode("utf-8")
+        assert "desktopApi()" in page and "open_memory" in page and "/api/open" not in page
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
