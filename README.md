@@ -202,6 +202,26 @@ to an agent's round trip; the model loads lazily, so server startup stays fast.
 
 MCP responses never include absolute file paths (the Brain API and CLI still do).
 
+### Guardrails: secrets and memory poisoning
+
+Memories are read back into agents' context, so every write (`write_memory`, `supersede_memory`,
+`update_memory`, `archive_memory`) is checked deterministically, with regexes only:
+
+- **Refused, nothing saved:** credentials with an unambiguous shape (PEM private keys with a key body; AWS,
+  GitHub, Anthropic, OpenAI, Slack, Stripe live and Google API keys) and invisible Unicode that hides text from a
+  human reader (bidi overrides, tag characters, zero-width characters inside words). The error shows only a
+  fingerprint (first 4 characters and the length), never the value. There is no override parameter: an agent
+  could set it too. If you really need such text, edit the Markdown by hand (`doctor` will still report it).
+- **Saved with a warning:** `password=`/`api_key:`-style assignments with a random-looking value, JWTs, and
+  prompt-injection phrasing ("ignore previous instructions", "you are now", role markers such as `System:`).
+  Text in code spans and quotations is skipped, so notes *about* prompt injection save cleanly. `read_memory`
+  adds a `content_warning` to such memories, and `hook-start` leaves them out of the session brief.
+- Placeholders (`EXAMPLE`, `xxxx`, `<your-key>`, `${VAR}`) never match. An update is only refused for content
+  it adds: a secret already in the file is reported but doesn't block fixing a tag.
+- `cortel doctor` fails on stored secrets and hidden Unicode in *any* memory (superseded and archived ones too)
+  and lists the softer findings as warnings. `cortel ingest` warns when a web page or PDF contains injection
+  phrasing, since `search_library` hands its text to agents.
+
 ### Search ranking
 
 - **Hybrid:** FTS5/BM25 (English and Dutch stopwords dropped while content words remain) and cosine similarity,

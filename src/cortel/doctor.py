@@ -17,6 +17,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from cortel.config import Settings
+from cortel.guard import scan_fields
 from cortel.models import Memory, length_warnings, project_key
 from cortel.parser import ParseError, content_hash, read_file, read_raw
 
@@ -140,6 +141,27 @@ def _check_lengths(files: list[_File]) -> list[Issue]:
             out.append(Issue("long_summary" if w.startswith("summary") else "long_body", f.rel,
                              f"{f.mem.id}: {w}"))
     return out
+
+
+def _content_findings(files: list[_File]):
+    """Guardrail findings for every memory, superseded and archived included (history leaks too)."""
+    for f in files:
+        if f.mem:
+            m = f.mem
+            yield f, scan_fields({"title": m.title, "summary": m.summary, "body": m.body, "tags": m.tags,
+                                  "source_ref": m.source_ref})
+
+
+def _check_content(files: list[_File]) -> list[Issue]:
+    """Failures: credentials and hidden Unicode that write_memory would refuse (they got in by hand)."""
+    return [Issue("hidden_unicode" if x.rule == "hidden_unicode" else "secret", f.rel, x.message())
+            for f, found in _content_findings(files) for x in found if x.block]
+
+
+def _content_warnings(files: list[_File]) -> list[Issue]:
+    return [Issue("possible_secret" if x.rule in ("jwt", "generic_secret") else "suspicious_content",
+                  f.rel, x.message())
+            for f, found in _content_findings(files) for x in found if not x.block]
 
 
 def _check_index(files: list[_File], conn: sqlite3.Connection | None) -> list[Issue]:
@@ -290,6 +312,7 @@ def check(settings: Settings, repo: Path | None = None, project: str | None = No
         if len(rels) > 1:
             issues.append(Issue("duplicate_id", rels[1], f"{mem_id} also in {', '.join(r for r in rels if r != rels[1])}"))
     issues.extend(_check_links(files))
+    issues.extend(_check_content(files))
     conn = _connect_ro(settings.db_path)
     try:
         issues.extend(_check_index(files, conn))
@@ -354,9 +377,11 @@ def fix(settings: Settings, issues: list[Issue], embedder=None) -> list[str]:
 
 
 def warnings(settings: Settings) -> list[Issue]:
-    """Advisory findings that never make the check fail (currently: over-long memories)."""
+    """Advisory findings that never make the check fail: over-long memories, possible secrets and
+    prompt-injection phrasing."""
     vault = settings.vault_dir
-    return _check_lengths(_scan(vault) if vault.exists() else [])
+    files = _scan(vault) if vault.exists() else []
+    return _check_lengths(files) + _content_warnings(files)
 
 
 def run(settings: Settings, repo: Path | None = None, project: str | None = None,
