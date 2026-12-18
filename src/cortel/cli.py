@@ -1,4 +1,4 @@
-"""Cortel command line: `cortel [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|hook-stop|ingest|ingest-list|ingest-remove]`."""
+"""Cortel command line: `cortel [serve|rebuild|sync|stats|search|doctor|ui|app|install-shortcut|hook-stop|hook-start|ingest|ingest-list|ingest-remove]`."""
 
 from __future__ import annotations
 
@@ -130,6 +130,8 @@ def main(argv: list[str] | None = None) -> int:
     p_sc.add_argument("--desktop", action="store_true", help="create the Desktop shortcut")
     p_sc.add_argument("--start-menu", action="store_true", help="create the Start Menu shortcut")
     sub.add_parser("hook-stop", help="opt-in Claude Code Stop hook (reads the hook JSON on stdin)")
+    p_hs = sub.add_parser("hook-start", help="opt-in Claude Code SessionStart hook: a short project brief")
+    p_hs.add_argument("--max-tokens", type=int, default=250, help="upper bound for the brief (default 250)")
     args = parser.parse_args(argv)
 
     logging.basicConfig(stream=sys.stderr, level=logging.INFO if args.verbose else logging.WARNING,
@@ -162,6 +164,11 @@ def main(argv: list[str] | None = None) -> int:
         from cortel.hooks import run_stop_hook
 
         return run_stop_hook(settings.db_path.parent / ".hook_state")
+
+    if command == "hook-start":
+        from cortel.hooks import run_start_hook
+
+        return run_start_hook(settings.db_path, max_tokens=args.max_tokens)
 
     if command == "ui":
         from cortel.ui import serve

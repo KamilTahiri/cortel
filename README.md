@@ -145,6 +145,7 @@ decision changes, `supersede_memory` instead of writing a second one; always pas
 | `cortel ingest-remove <doc_id> ...` | remove library documents (folder + index rows) |
 | `cortel search "query" --library` | run `search_library` from the terminal |
 | `cortel hook-stop` | opt-in Claude Code `Stop` hook (see below) |
+| `cortel hook-start [--max-tokens 250]` | opt-in Claude Code `SessionStart` hook: a short brief of the current project's key decisions (see below) |
 
 ## Configuration (environment variables)
 
@@ -379,7 +380,9 @@ memories (checked at 600+).
 The vault also opens as an Obsidian vault as-is (frontmatter shows as properties, unknown keys survive rewrites).
 Links stay id-based rather than `[[wikilinks]]`, so Obsidian's graph won't draw them; use the UI's Graph tab instead.
 
-## Capture hook (opt-in)
+## Claude Code hooks (opt-in)
+
+### Capture hook (`Stop`)
 
 Agents tend to forget to save at the end of long sessions. `hook-stop` is a Claude Code `Stop` hook that, **at most
 once per session**, asks Claude to save a lasting *why* (or to end silently if nothing qualifies). It stays silent
@@ -397,6 +400,36 @@ inside its own continuation, loads no model and scans the transcript in tens of 
 ```
 
 `PreCompact` was considered and rejected: it cannot reach the model before compaction, so it cannot trigger a save.
+
+### Project brief (`SessionStart`)
+
+`hook-start` gives every new session a head start: it maps the session's working directory to a vault project
+and injects a brief of about 150-250 tokens, the project's hub decisions (active decisions and architecture
+notes with the most links) and its most recently updated memories, as titles and ids only:
+
+```text
+Cortel memory for project "Harbor" (10 active memories). Before changing an approach here,
+search_index(project="Harbor"); read_memory(<id>) gives the full why.
+Key decisions:
+- arch_ec0f13 Harbor pipeline: plan, diff, apply
+- dec_a0a223 Rollback via blue/green switch with health-gated cutover
+Recent:
+- bug_370099 Apply hung waiting for an SSH passphrase prompt (2026-11-30)
+```
+
+- **Project matching:** the repository root is found by walking up to `.git` (a worktree maps back to its main
+  repository). The first of these that names a vault project wins, case-insensitively: a `.cortel-project`
+  file in the repository root (one line, the project name), the repository folder name, the current folder.
+  No match means no output and no tokens.
+- **Deterministic and fast:** one read-only query on `memory.db`; no model, no network, no LLM. Resumed
+  sessions get nothing (the brief is already in the transcript); `startup`, `clear` and `compact` do.
+- Memories that trip the injection guardrails are never put into the brief. Each brief is logged to
+  `usage.jsonl` as `hook-start`, so its token cost shows up in `cortel stats` and the Usage tab.
+
+```json
+{ "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "timeout": 10,
+    "command": "cortel hook-start" }] }] } }
+```
 
 ## Development
 
