@@ -196,7 +196,7 @@ def test_palette_text_pairs_meet_wcag_aa(selector):
     surfaces = [k for k in ("bg", "surface", "panel", "raised") if k in t]
     assert texts and surfaces, t
     pairs = [(fg, bg) for fg in texts + ["accent-text"] for bg in surfaces]
-    pairs += [("on-accent", "accent-fill"), ("ok-fg", "ok-bg"), ("type-fg", "type-bg"), ("text", "code-bg")]
+    pairs += [("on-accent", "accent-fill"), ("ok-fg", "ok-bg"), ("text", "code-bg")]
     pairs += [(f"st-{s}-fg", f"st-{s}-bg") for s in ("active", "superseded", "archived")]
     for fg, bg in pairs:
         assert _ratio(t[fg], t[bg]) >= 4.5, (selector, fg, bg)
@@ -288,3 +288,111 @@ def test_logo_is_a_clean_transparent_pink_mark():
         colours = {bytes(r[i:i + 3]) for r in rows for i in range(0, len(r), 4) if r[i + 3]}
         assert colours == {bytes((238, 150, 174))}, colours
     assert sizes == [84, 56, 28, 32, 64]  # <source> 3x, 2x, <img> 1x, then the favicons
+
+
+# --------------------------------------------------------------------------- shared colours + project filter
+
+_PAGE = Path(__file__).parents[1] / "src" / "cortel" / "ui.html"
+
+
+def _run_pure(snippet: str):
+    """Run the page's DOM-free block (Colors, projectOptions) in Node and return the snippet's JSON result."""
+    import shutil
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    page = _PAGE.read_text(encoding="utf-8")
+    block = page[page.index("// pure:begin"):page.index("// pure:end")]
+    script = f"{block}\nprocess.stdout.write(JSON.stringify((() => {{ {snippet} }})()));"
+    out = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8", check=True)
+    return json.loads(out.stdout)
+
+
+def _hsl(hexcolor: str) -> tuple[float, float, float]:
+    import colorsys
+
+    r, g, b = (int(hexcolor[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    return h * 360, s, l
+
+
+def _mix(fg: str, bg: str, pct: float) -> str:
+    """CSS color-mix(in srgb, fg pct%, bg)."""
+    ch = [round(int(fg[i:i + 2], 16) * pct + int(bg[i:i + 2], 16) * (1 - pct)) for i in (1, 3, 5)]
+    return "#" + "".join(f"{c:02x}" for c in ch)
+
+
+_MANY = [f"project-{i:02d}" for i in range(30)]
+_RECORDS = [{"project": p, "type": "note", "status": "active"} for i, p in enumerate(_MANY) for _ in range(30 - i)]
+
+
+def test_many_projects_never_fall_back_to_grey():
+    res = _run_pure(f"""
+        const recs = {json.dumps(_RECORDS)};
+        const info = Colors.setData(recs);
+        const out = {{}};
+        for (const t of ["light", "dark"]) out[t] = info.keys.project.map((p) => Colors.color("project", p, t));
+        Colors.setData(recs);  // a reload maps every project to the same colour again
+        out.again = info.keys.project.map((p) => Colors.color("project", p, "light"));
+        out.unknown = Colors.color("project", "not-loaded-yet", "dark");
+        out.series = Colors.SERIES;
+        return out;""")
+    for theme in ("light", "dark"):
+        colors = res[theme]
+        assert colors[:8] == res["series"][theme]  # curated palette first, biggest project first
+        assert len(set(colors)) == len(colors) == 30  # 22 generated colours, all different
+        curated_hues = [_hsl(c)[0] for c in res["series"][theme]]
+        for c in colors[8:] + ([res["unknown"]] if theme == "dark" else []):
+            h, s, l = _hsl(c)
+            assert s >= 0.5, (theme, c)  # saturated, never a neutral grey
+            assert (0.38 <= l <= 0.52) if theme == "light" else (0.56 <= l <= 0.72), (theme, c)
+            assert min(abs((h - ch + 180) % 360 - 180) for ch in curated_hues) >= 9.5, (theme, c)
+    assert res["again"] == res["light"]
+
+
+def test_project_colours_depend_on_the_name_not_on_the_other_projects():
+    res = _run_pure(f"""
+        const recs = {json.dumps(_RECORDS)};
+        Colors.setData(recs); const a = Colors.color("project", "project-25", "light");
+        Colors.setData(recs.filter((r) => r.project !== "project-12")); const b = Colors.color("project", "project-25", "light");
+        return [a, b];""")
+    assert res[0] == res[1]
+
+
+@pytest.mark.parametrize("selector,pct", [(":root", 0.10), (':root[data-theme="dark"]', 0.15)])
+def test_key_badges_stay_readable_on_every_tint(selector, pct):
+    """Type/project badges keep --text on a faint tint of the key colour (.b-key in ui.html)."""
+    css = _PAGE.read_text(encoding="utf-8")
+    assert f"color-mix(in srgb, var(--c) {int(pct * 100)}%, var(--surface))" in css
+    t = _tokens(css, selector)
+    theme = "dark" if "dark" in selector else "light"
+    res = _run_pure(f"""
+        Colors.setData({json.dumps(_RECORDS)});
+        return {json.dumps(_MANY)}.map((p) => Colors.color("project", p, "{theme}"));""")
+    for c in res:
+        for surface in ("surface",):
+            assert _ratio(t["text"], _mix(c, t[surface], pct)) >= 4.5, (selector, c)
+
+
+def test_fully_archived_projects_are_listed_only_while_archived_memories_show():
+    recs = [{"project": "Live", "status": "active"}, {"project": "Live", "status": "archived"},
+            {"project": "Gone", "status": "archived"}, {"project": "Gone", "status": "archived"},
+            {"project": "Old", "status": "superseded"}]
+    res = _run_pure(f"""
+        const recs = {json.dumps(recs)};
+        return Object.fromEntries([["active", ""], ["superseded", ""], ["", ""], ["archived", ""], ["active", "Gone"]]
+          .map(([st, sel]) => [st + "|" + sel, projectOptions(recs, st, sel)]));""")
+    names = {k: [p["name"] for p in v] for k, v in res.items()}
+    assert names["active|"] == names["superseded|"] == ["Live", "Old"]
+    assert names["|"] == names["archived|"] == ["Gone", "Live", "Old"]
+    assert [p for p in res["|"] if p["archivedOnly"]] == [{"name": "Gone", "archivedOnly": True}]
+    assert names["active|Gone"] == ["Gone", "Live", "Old"]  # the selected project stays in the dropdown
+
+
+def test_graph_and_memories_share_one_colour_mapping():
+    page = _PAGE.read_text(encoding="utf-8")
+    script = page[page.index("<script>"):]
+    assert script.count("Colors.setData(") == 2  # Memories load and Graph load feed the same mapping
+    assert "Colors.color(G.colorBy" in script and 'keyBadge("type"' in script and 'keyBadge("project"' in script
+    assert "series:" not in script and "b-type" not in page  # no second palette and no one-colour type badge left

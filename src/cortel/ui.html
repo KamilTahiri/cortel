@@ -20,7 +20,6 @@
   --st-active-bg: #E6F3EC; --st-active-fg: #1D6A43;
   --st-superseded-bg: #F8F0E1; --st-superseded-fg: #7F5300;
   --st-archived-bg: #F0EEEF; --st-archived-fg: #5A4F54;
-  --type-bg: #EAEEF7; --type-fg: #2F5089;
   --plain-bg: #F6EFF1; --plain-fg: #4A2F3A;
   --danger-fg: #A3201A; --ok-fg: #1D6A43; --ok-bg: #E6F3EC;
   --overlay-shadow: 0 1px 2px rgba(38, 20, 27, .04), 0 6px 20px rgba(38, 20, 27, .07);
@@ -39,7 +38,6 @@
   --st-active-bg: #222C27; --st-active-fg: #86D7A8;
   --st-superseded-bg: #38281A; --st-superseded-fg: #F0C478;
   --st-archived-bg: #2E262B; --st-archived-fg: #C7BBC1;
-  --type-bg: #262634; --type-fg: #A9C2EE;
   --plain-bg: #34252D; --plain-fg: #E3D2D9;
   --danger-fg: #FF9C94; --ok-fg: #86D7A8; --ok-bg: #222C27;
   --overlay-shadow: 0 8px 24px rgba(0, 0, 0, .35);
@@ -78,19 +76,22 @@ main { padding: 20px; }
 .split { display: grid; grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
 .listcard { position: sticky; top: 72px; display: flex; flex-direction: column; max-height: calc(100vh - 92px); overflow: hidden; }
-.filters { padding: 14px; display: grid; gap: 12px; border-bottom: 1px solid var(--line); }
+.filters { padding: 12px 14px; display: grid; gap: 8px; border-bottom: 1px solid var(--line); }
 .search { width: 100%; padding: 7px 10px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--surface); }
 .search::placeholder { color: var(--muted); }
 .search:hover { border-color: var(--accent); }
-.frow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.flabel { width: 100%; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); letter-spacing: .02em; margin-bottom: 2px; }
-.seg { border: 1px solid var(--line); background: transparent; border-radius: var(--r-ctl); padding: 3px 9px; cursor: pointer;
-  font-size: var(--fs-sm); display: inline-flex; gap: 6px; align-items: center; color: var(--text); }
-.seg:hover { background: var(--hover); }
-.seg[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-.seg .n { font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
-.seg[aria-pressed="true"] .n { color: var(--accent-text); }
-.select { padding: 6px 8px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--surface); min-width: 0; max-width: 100%; }
+/* three compact dropdowns in one row, so the list keeps the height */
+.fgrid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr) minmax(0, 1.15fr); gap: 6px; }
+.fsel { display: grid; gap: 2px; min-width: 0; }
+.fsel > span { font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: .02em; padding-left: 1px; }
+.select { width: 100%; padding: 5px 6px; border: 1px solid var(--edge); border-radius: var(--r-ctl); background: var(--surface);
+  min-width: 0; max-width: 100%; font-size: var(--fs-sm); text-overflow: ellipsis; cursor: pointer; }
+.select:hover { border-color: var(--accent); }
+.select.set { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.select.keyed { --c: var(--c-l); border-color: var(--c); box-shadow: inset 3px 0 0 var(--c); background: var(--surface); color: var(--text); }
+:root[data-theme="dark"] .select.keyed { --c: var(--c-d); }
+.select option { color: var(--text); background: var(--surface); font-weight: 400; }
+.select option.arch { color: var(--muted); }
 .listmeta { padding: 8px 16px; font-size: var(--fs-sm); color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
 .linkbtn { border: 0; background: none; color: var(--accent-text); cursor: pointer; padding: 0; font-size: var(--fs-sm); font-weight: 600; }
 .linkbtn:hover { text-decoration: underline; }
@@ -107,7 +108,12 @@ main { padding: 20px; }
 .b-active { background: var(--st-active-bg); color: var(--st-active-fg); }
 .b-superseded { background: var(--st-superseded-bg); color: var(--st-superseded-fg); }
 .b-archived { background: var(--st-archived-bg); color: var(--st-archived-fg); }
-.b-type { background: var(--type-bg); color: var(--type-fg); }
+/* type and project badges: the same colour as in the Graph tab, as a dot on a faint tint of it; text stays --text */
+.b-key { --c: var(--c-l); display: inline-flex; align-items: center; gap: 5px; padding: 0 7px 0 6px; line-height: 18px; color: var(--text);
+  font-weight: 550; background: color-mix(in srgb, var(--c) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--c) 30%, var(--surface)); }
+:root[data-theme="dark"] .b-key { --c: var(--c-d); background: color-mix(in srgb, var(--c) 15%, var(--surface));
+  border-color: color-mix(in srgb, var(--c) 36%, var(--surface)); }
+.b-key::before { content: ""; width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--c); }
 .b-plain { background: var(--plain-bg); color: var(--plain-fg); font-weight: 500; }
 .date { font-size: var(--fs-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 
@@ -259,6 +265,8 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
 .litem .n { color: var(--muted); font-variant-numeric: tabular-nums; }
 .litem.off .lname { text-decoration: line-through; color: var(--muted); }
 .litem.off .ldot { opacity: .35; }
+.litem.arch .lname { color: var(--muted); font-style: italic; }
+.litem.arch .ldot { background: transparent !important; border: 1.5px dashed var(--ldot); }
 .ldot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
 .glinkbtn { border: 0; background: none; color: var(--accent-text); cursor: pointer; padding: 0; font-size: var(--fs-sm); font-weight: 600; }
 .glinkbtn:hover { text-decoration: underline; }
@@ -338,9 +346,11 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     <div class="card listcard">
       <div class="filters">
         <input id="q" class="search" type="search" placeholder="Search title, summary, tags, id…" aria-label="Search memories (/)">
-        <div class="frow" id="fStatus"><span class="flabel">Status</span></div>
-        <div class="frow" id="fType"><span class="flabel">Type</span></div>
-        <div class="frow"><span class="flabel">Project</span><select id="fProject" class="select" aria-label="Project"></select></div>
+        <div class="fgrid">
+          <label class="fsel"><span>Status</span><select id="fStatus" class="select"></select></label>
+          <label class="fsel"><span>Type</span><select id="fType" class="select"></select></label>
+          <label class="fsel"><span>Project</span><select id="fProject" class="select"></select></label>
+        </div>
       </div>
       <div class="listmeta"><span id="count" aria-live="polite"></span><button class="linkbtn" id="clear" type="button" hidden>Clear filters</button></div>
       <div class="list" id="list" role="list"></div>
@@ -507,6 +517,86 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     return btn;
   }
 
+  // ---------------------------------------------------------------- colours (one mapping for the Memories and Graph tabs)
+  // pure:begin  (no DOM access: tests/test_ui.py runs this block in Node)
+  // Categorical slots in fixed order (dataviz reference palette, light and dark steps). Colour follows the entity:
+  // keys get slots once per load, by size for projects and by TYPE_ORDER for types, and filters never repaint them.
+  // Keys past the curated slots get a hue from their name instead of a shared grey, so every project stays
+  // distinguishable and keeps its colour across reloads.
+  const Colors = (() => {
+    const SERIES = {
+      dark: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"],
+      light: ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"],
+    };
+    // saturation and the lightness steps for generated colours, tuned to sit next to the curated series
+    const TONE = { light: { s: 0.66, l: [0.40, 0.46, 0.52] }, dark: { s: 0.62, l: [0.58, 0.64, 0.70] } };
+    const TYPE_ORDER = ["decision", "architecture", "bugfix", "workflow", "note"];
+    const GOLDEN = 0.6180339887498949;  // golden-ratio step: neighbouring hash values land far apart on the wheel
+    const fnv = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+    const hex2 = (v) => Math.round(v * 255).toString(16).padStart(2, "0");
+    function hsl(h, s, l) {
+      const a = s * Math.min(l, 1 - l), f = (n) => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+      return `#${hex2(f(0))}${hex2(f(8))}${hex2(f(4))}`;
+    }
+    function hueOf(hex) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255), mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+      const h = !d ? 0 : mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return (h * 60 + 360) % 360;
+    }
+    const AVOID = 10;  // degrees kept clear around each curated hue, so a generated colour never passes for a curated one
+    // The free arcs of the colour wheel per theme; a name's hash is spread evenly over their total length.
+    const FREE = Object.fromEntries(Object.entries(SERIES).map(([t, list]) => {
+      const hs = list.map(hueOf).sort((x, y) => x - y), arcs = [];
+      hs.forEach((c, i) => {
+        const next = i + 1 < hs.length ? hs[i + 1] : hs[0] + 360, len = next - c - 2 * AVOID;
+        if (len > 0) arcs.push([c + AVOID, len]);
+      });
+      return [t, { arcs, total: arcs.reduce((sum, [, len]) => sum + len, 0) }];
+    }));
+    function generated(name, theme) {
+      const h = fnv(name), t = TONE[theme] || TONE.light, free = FREE[theme] || FREE.light;
+      let pos = ((h * GOLDEN) % 1) * free.total, hue = 0;
+      for (const [start, len] of free.arcs) { if (pos < len) { hue = (start + pos) % 360; break; } pos -= len; }
+      return hsl(hue, t.s, t.l[(h >>> 7) % t.l.length]);
+    }
+    const order = { project: [], type: [] }, slot = { project: new Map(), type: new Map() };
+    const tally = (records, key) => { const c = new Map(); for (const r of records) c.set(r[key], (c.get(r[key]) || 0) + 1); return c; };
+    function setData(records) {
+      const pc = tally(records, "project"), tc = tally(records, "type");
+      const rank = (t) => (TYPE_ORDER.includes(t) ? TYPE_ORDER.indexOf(t) : 99);
+      order.project = [...pc.keys()].sort((a, b) => pc.get(b) - pc.get(a) || a.localeCompare(b));
+      order.type = [...tc.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+      for (const k of ["project", "type"]) slot[k] = new Map(order[k].map((v, i) => [v, i]));
+      return { counts: { project: pc, type: tc }, keys: { project: [...order.project], type: [...order.type] } };
+    }
+    function color(kind, key, theme) {
+      const series = SERIES[theme] || SERIES.light, i = slot[kind] && slot[kind].get(key);
+      return i !== undefined && i < series.length ? series[i] : generated(String(key), theme);
+    }
+    return { setData, color, keys: (kind) => [...order[kind]], SERIES };
+  })();
+  // Projects whose every memory is archived.
+  function archivedOnlyProjects(records) {
+    const live = new Set(), all = new Set();
+    for (const r of records) { all.add(r.project); if (r.status !== "archived") live.add(r.project); }
+    return new Set([...all].filter((p) => !live.has(p)));
+  }
+  // The Project filter's entries: a fully archived project is listed only while archived memories can show (status
+  // "All" or "archived"); the selected project always stays, so the dropdown never misreports the filter.
+  function projectOptions(records, status, selected) {
+    const arch = archivedOnlyProjects(records), showArc = status === "" || status === "archived";
+    return [...new Set(records.map((r) => r.project))].sort((a, b) => a.localeCompare(b))
+      .map((name) => ({ name, archivedOnly: arch.has(name) }))
+      .filter((p) => showArc || !p.archivedOnly || p.name === selected);
+  }
+  // pure:end
+  const tintKey = (node, kind, key) => {
+    node.style.setProperty("--c-l", Colors.color(kind, key, "light"));
+    node.style.setProperty("--c-d", Colors.color(kind, key, "dark"));
+    return node;
+  };
+  const keyBadge = (kind, key) => tintKey(el("span", { class: "badge b-key", text: key, title: `${kind === "type" ? "Type" : "Project"}: ${key}` }), kind, key);
+
   // ---------------------------------------------------------------- filters + list
   function counts(key, pool) {
     const c = new Map();
@@ -523,27 +613,28 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     }
     return true;
   }
-  function segRow(rowId, key, values, all) {
-    const row = $(rowId);
-    const pool = state.all.filter((m) => matches(m, key));
-    const c = counts(key, pool);
-    const chips = [["", "All", pool.length], ...values.map((v) => [v, v, c.get(v) || 0])];
-    row.replaceChildren(row.firstElementChild, ...chips.map(([v, label, n]) => el("button", {
-      class: "seg", type: "button", "aria-pressed": String(state[key] === v),
-      onclick: () => { state[key] = state[key] === v && v !== "" ? "" : v; render(); },
-    }, el("span", { text: label }), el("span", { class: "n", text: String(n) }))));
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  // Fill one filter dropdown: "All …" first, then [value, label, extra class]; counts honour the other filters.
+  function fillSelect(sel, allText, entries, current) {
+    sel.replaceChildren(el("option", { value: "", text: allText }),
+      ...entries.map(([v, text, cls]) => el("option", { value: v, text, class: cls })));
+    sel.value = current;
   }
   function renderFilters() {
-    segRow("fStatus", "status", STATUSES);
-    const types = [...new Set(state.all.map((m) => m.type))].sort();
-    segRow("fType", "type", types);
-    const pool = state.all.filter((m) => matches(m, "project"));
-    const c = counts("project", pool);
-    const projects = [...new Set(state.all.map((m) => m.project))].sort((a, b) => a.localeCompare(b));
-    const sel = $("fProject");
-    sel.replaceChildren(el("option", { value: "", text: `All projects (${pool.length})` }),
-      ...projects.map((p) => el("option", { value: p, text: `${p} (${c.get(p) || 0})`, selected: state.project === p })));
-    sel.value = state.project;
+    const pool = (skip) => state.all.filter((m) => matches(m, skip));
+    const sp = pool("status"), sc = counts("status", sp);
+    fillSelect($("fStatus"), `All (${sp.length})`, STATUSES.map((s) => [s, `${cap(s)} (${sc.get(s) || 0})`]), state.status);
+    $("fStatus").classList.toggle("set", state.status !== "active");
+    const tp = pool("type"), tc = counts("type", tp);
+    fillSelect($("fType"), `All types (${tp.length})`, Colors.keys("type").map((t) => [t, `${t} (${tc.get(t) || 0})`]), state.type);
+    const pp = pool("project"), pc = counts("project", pp);
+    fillSelect($("fProject"), `All projects (${pp.length})`, projectOptions(state.all, state.status, state.project).map((p) =>
+      [p.name, `${p.name} (${pc.get(p.name) || 0})${p.archivedOnly ? " · archived" : ""}`, p.archivedOnly ? "arch" : null]), state.project);
+    for (const [id, kind] of [["fType", "type"], ["fProject", "project"]]) {
+      const sel = $(id), key = state[kind];
+      sel.classList.toggle("keyed", !!key);
+      if (key) tintKey(sel, kind, key);
+    }
   }
   function renderList() {
     const items = state.all.filter((m) => matches(m));
@@ -557,21 +648,29 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       return;
     }
     if (!items.length) {
+      // only the status filter hides them (a fully archived project, say): one click shows them, keeping the project
+      const hiddenByStatus = state.status ? state.all.filter((m) => matches(m, "status")) : [];
+      const why = [...new Set(hiddenByStatus.map((m) => m.status))].join(" or ");
       list.replaceChildren(el("div", { class: "empty" }, el("b", { text: "No memories match these filters" }),
-        el("button", { class: "btn", type: "button", text: "Clear filters", onclick: clearFilters })));
+        hiddenByStatus.length ? el("p", { text: `${plural(hiddenByStatus.length, "memory", "memories")} here ${hiddenByStatus.length === 1 ? "is" : "are"} ${why}.` }) : null,
+        hiddenByStatus.length
+          ? el("button", { class: "btn", type: "button", text: "Show everything", onclick: () => { state.status = ""; render(); } })
+          : el("button", { class: "btn", type: "button", text: "Clear filters", onclick: clearFilters })));
       return;
     }
     list.replaceChildren(...items.map((m) => el("button", {
       class: "item", type: "button", role: "listitem", "aria-current": String(state.selected === m.id),
       onclick: () => go(`#/memory/${m.id}`),
     }, el("span", { class: "t", text: m.title }), el("span", { class: "s", text: m.summary }),
-       el("span", { class: "badges" }, statusBadge(m.status), badge(m.type, "b-type"), badge(m.project, "b-plain"),
+       el("span", { class: "badges" }, statusBadge(m.status), keyBadge("type", m.type), keyBadge("project", m.project),
           el("span", { class: "date", text: shortDate(m.updated) })))));
   }
   function clearFilters() { Object.assign(state, { status: "active", type: "", project: "", q: "" }); $("q").value = ""; render(); }
   $("clear").addEventListener("click", clearFilters);
   $("q").addEventListener("input", (e) => { state.q = e.target.value.trim(); renderFilters(); renderList(); });
-  $("fProject").addEventListener("change", (e) => { state.project = e.target.value; render(); });
+  for (const [id, key] of [["fStatus", "status"], ["fType", "type"], ["fProject", "project"]]) {
+    $(id).addEventListener("change", (e) => { state[key] = e.target.value; render(); });
+  }
 
   // ---------------------------------------------------------------- markdown (safe by construction: DOM nodes and
   // textContent only, never innerHTML, so HTML in a memory renders as literal text; links only for http(s) URLs)
@@ -706,8 +805,8 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
           copyButton(() => m.id, "Copy id"))),
       el("dl", { class: "props" },
         prop("Status", el("span", { class: "badges" }, statusBadge(m.status))),
-        prop("Type", el("span", { class: "badges" }, badge(m.type, "b-type"))),
-        prop("Project", m.project),
+        prop("Type", el("span", { class: "badges" }, keyBadge("type", m.type))),
+        prop("Project", el("span", { class: "badges" }, keyBadge("project", m.project))),
         prop("Id", el("code", { class: "path", text: m.id })),
         prop("Created", fmtDate(m.created)),
         prop("Updated", fmtDate(m.updated)),
@@ -771,21 +870,17 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
 
   // ---------------------------------------------------------------- graph ("knowledge universe")
   const Graph = (() => {
-    // Categorical slots in fixed order (dataviz reference palette, light and dark steps). Colour follows the
-    // entity: slots are assigned once per load by size, filters never repaint survivors; a 9th+ key is "other".
+    // Node colours come from Colors (shared with the Memories tab); this is only the stage around them.
     const PAL = {
-      dark: { series: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"], other: "#8E8088",
-        bg0: "#130E12", bg1: "#1D161B", text: "#F2ECEE", halo: "rgba(19,14,18,.9)", edge: "rgba(242,226,233,.13)",
+      dark: { bg0: "#130E12", bg1: "#1D161B", text: "#F2ECEE", halo: "rgba(19,14,18,.9)", edge: "rgba(242,226,233,.13)",
         edgeHi: "rgba(242,226,233,.5)", evo: "#F0C478", ring: "#F29CB5", glow: 0.5 },
-      light: { series: ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"], other: "#8A7D83",
-        bg0: "#F6E4EA", bg1: "#FFFFFF", text: "#26141B", halo: "rgba(255,250,251,.94)", edge: "rgba(38,20,27,.16)",
+      light: { bg0: "#F6E4EA", bg1: "#FFFFFF", text: "#26141B", halo: "rgba(255,250,251,.94)", edge: "rgba(38,20,27,.16)",
         edgeHi: "rgba(38,20,27,.55)", evo: "#9A6400", ring: "#AB4365", glow: 0.3 },
     };
-    const TYPE_ORDER = ["decision", "architecture", "bugfix", "workflow", "note"];
     const LIVE = Infinity;  // timeline position "today": every memory in its real status
     const G = {
       loaded: false, nodes: [], byId: new Map(), edges: [], keys: { project: [], type: [] }, counts: { project: new Map(), type: new Map() },
-      slot: { project: new Map(), type: new Map() }, anchors: new Map(), colorBy: "project", solo: new Set(), hidden: new Set(),
+      archivedOnly: new Set(), anchors: new Map(), colorBy: "project", solo: new Set(), hidden: new Set(),
       showSup: true, showArc: false, focus: null, hover: null, matches: null, T: LIVE, tMin: 0, tMax: 1, playing: false, speed: 1,
       lastNow: null, alpha: 1, alphaTarget: 0, view: { x: 0, y: 0, k: 1 }, viewTarget: null, userMoved: false, press: null, drag: null,
       w: 0, h: 0, dpr: 1, running: false, dirty: true, visDirty: true, glow: new Map(), theme: "dark", visible: 0, pendingFocus: null,
@@ -799,8 +894,8 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     const day = (t) => new Date(t).toISOString().slice(0, 10);
 
     // ------------------------------------------------ data
-    function colorOf(n) { const s = G.slot[G.colorBy].get(n[G.colorBy]); return s >= 0 ? pal().series[s] : pal().other; }
-    function colorOfKey(k) { const s = G.slot[G.colorBy].get(k); return s >= 0 ? pal().series[s] : pal().other; }
+    const colorOfKey = (k) => Colors.color(G.colorBy, k, G.theme);
+    const colorOf = (n) => colorOfKey(n[G.colorBy]);
     function statusAt(n, T) {  // lifecycle state as of timeline position T
       if (n.tArc !== LIVE && T >= n.tArc) return "archived";
       if (n.tSup !== LIVE && T >= n.tSup) return "superseded";
@@ -847,12 +942,8 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       for (const n of hubs) if (n.degree >= 4) n.hub = true;
       G.tMin = Number.isFinite(tMin) ? tMin : 0;
       G.tMax = Number.isFinite(tMax) && tMax > G.tMin ? tMax : G.tMin + 86400000;
-      const counted = (key) => { const c = new Map(); for (const n of G.nodes) c.set(n[key], (c.get(n[key]) || 0) + 1); return c; };
-      G.counts = { project: counted("project"), type: counted("type") };
-      G.keys.project = [...G.counts.project.keys()].sort((a, b) => G.counts.project.get(b) - G.counts.project.get(a) || a.localeCompare(b));
-      const rank = (t) => (TYPE_ORDER.includes(t) ? TYPE_ORDER.indexOf(t) : 99);
-      G.keys.type = [...G.counts.type.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
-      for (const k of ["project", "type"]) G.slot[k] = new Map(G.keys[k].map((v, i) => [v, i < 8 ? i : -1]));
+      ({ counts: G.counts, keys: G.keys } = Colors.setData(G.nodes));
+      G.archivedOnly = archivedOnlyProjects(G.nodes);
       for (const s of [...G.solo, ...G.hidden]) if (!G.counts[G.colorBy].has(s)) { G.solo.delete(s); G.hidden.delete(s); }
       // soft clustering: each project gets an anchor on a sunflower spiral, the biggest one in the middle
       const radius = (c) => 22 * Math.sqrt(c) + 24;
@@ -1169,12 +1260,14 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       const by = G.colorBy;
       $("gLegendTitle").textContent = by === "project" ? "Projects" : "Types";
       $("gLegendAll").hidden = !(G.solo.size || G.hidden.size);
-      $("gItems").replaceChildren(...G.keys[by].map((k) => {
+      const arch = (k) => by === "project" && G.archivedOnly.has(k);
+      const keys = G.keys[by].filter((k) => G.showArc || !arch(k) || G.solo.has(k));
+      $("gItems").replaceChildren(...keys.map((k) => {
         const off = G.solo.size ? !G.solo.has(k) : G.hidden.has(k);
-        const dot = el("span", { class: "ldot" }); dot.style.background = colorOfKey(k);
+        const dot = el("span", { class: "ldot" }); dot.style.background = colorOfKey(k); dot.style.setProperty("--ldot", colorOfKey(k));
         return el("button", {
-          class: `litem${off ? " off" : ""}`, type: "button", "aria-pressed": String(G.solo.has(k)),
-          title: `${k}: click to solo, Ctrl+click to hide`,
+          class: `litem${off ? " off" : ""}${arch(k) ? " arch" : ""}`, type: "button", "aria-pressed": String(G.solo.has(k)),
+          title: `${k}${arch(k) ? " (every memory archived)" : ""}: click to solo, Ctrl+click to hide`,
           onclick: (e) => {
             if (e.ctrlKey || e.metaKey || e.shiftKey) { G.solo.delete(k); G.hidden.has(k) ? G.hidden.delete(k) : G.hidden.add(k); }
             else if (G.solo.has(k) && G.solo.size === 1) G.solo.clear();
@@ -1242,7 +1335,7 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       panel.replaceChildren(...[
         el("div", { class: "ghead" }, el("h2", { text: n.title }),
           el("button", { class: "gbtn gclose", type: "button", "aria-label": "Close (Esc)", title: "Close (Esc)", onclick: () => select(null) }, "✕")),
-        el("div", { class: "badges" }, statusBadge(n.status), badge(n.type, "b-type"), badge(n.project, "b-plain")),
+        el("div", { class: "badges" }, statusBadge(n.status), keyBadge("type", n.type), keyBadge("project", n.project)),
         el("div", { class: "gdates", text: `Created ${shortDate(n.created)} · updated ${shortDate(n.updated)} · ${plural(n.degree, "link")}` }),
         n.summary ? el("p", { class: "gsum", text: n.summary }) : null,
         sec("Decision evolution", evo),
@@ -1260,6 +1353,14 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       box.hidden = false;
       box.replaceChildren(el("b", { text: title }), el("p", { text }), action || "");
     }
+    // One click must reveal what the user was looking at: turn the Show toggles on and keep a soloed project (a
+    // fully archived one, say); the legend filter is dropped only when that still leaves nothing to show.
+    function showEverything() {
+      G.showSup = true; G.showArc = true; G.hidden.clear();
+      updateVisibility(performance.now());
+      if (!G.visible) { G.solo.clear(); updateVisibility(performance.now()); }
+      filtersChanged(); resetView();
+    }
     function renderEmptyState() {
       const box = $("gEmpty");
       if (!G.loaded) return;
@@ -1268,9 +1369,7 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
       if (none) return showEmpty("Your knowledge universe is empty", "Memories appear here as soon as an agent writes one with write_memory.");
       if (!G.visible && G.T === LIVE && !G.playing) {
         return showEmpty("Nothing matches these filters", "Every memory is hidden by the legend or the Show toggles.",
-          el("button", { class: "gbtn primary", type: "button", text: "Show everything", onclick: () => {
-            G.solo.clear(); G.hidden.clear(); G.showSup = true; G.showArc = true; filtersChanged(); resetView();
-          } }));
+          el("button", { class: "gbtn primary", type: "button", text: "Show everything", onclick: showEverything }));
       }
       box.hidden = true;
     }
@@ -1417,6 +1516,7 @@ body.graph-view main { flex: 1; min-height: 0; padding: 0; }
     try {
       const data = await api("/api/memories");
       state.all = data.memories; state.byId = new Map(data.memories.map((m) => [m.id, m]));
+      Colors.setData(state.all);
       const n = data.unparseable.length;
       $("brandCount").textContent = plural(state.all.length, "memory", "memories") + (n ? ` · ${n} unparseable` : "");
     } catch (e) {
