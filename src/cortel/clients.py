@@ -1,15 +1,17 @@
-"""`cortel init`: register the MCP server (and the Claude Code hooks) in the MCP clients on this machine.
+"""`cortel init`: register the MCP server (and the agent hooks) in the MCP clients on this machine.
 
 Supported: Claude Code (user scope: ~/.claude.json, hooks in ~/.claude/settings.json), Claude Desktop
-(Windows classic and MSIX paths, macOS, Linux), Cursor (~/.cursor/mcp.json) and Windsurf
-(~/.codeium/windsurf/mcp_config.json). A client counts as installed when its config folder exists.
+(Windows classic and MSIX paths, macOS, Linux), Cursor (~/.cursor/mcp.json), Windsurf
+(~/.codeium/windsurf/mcp_config.json) and Google Antigravity (global customization root ~/.gemini/config/:
+mcp_config.json and hooks.json, the same on every OS; the pre-2.0 ~/.gemini/antigravity/mcp_config.json is
+updated too when it exists). A client counts as installed when its config folder exists.
 
 Safety rules, all enforced here:
 * Each config file gets an edit function. The plan runs it on a copy; applying runs it again on a fresh
   read just before writing. So the plan is exactly what gets written, a second run changes nothing,
   and a file that a running client rewrote in between is not clobbered with stale content.
 * Only our own entries are touched: `mcpServers.<name>` and hooks whose command runs `cortel
-  hook-stop`/`hook-start`. Old `engram`/`second_brain` entries are replaced, and that is shown in the plan.
+  hook-stop`/`hook-start` (in Antigravity's hooks.json: the named hook `cortel`). Old `engram`/`second_brain` entries are replaced, and that is shown in the plan.
   Env vars already set on our entry are kept.
 * A file that does not parse as a JSON object is reported and skipped, never rewritten.
 * Every written file is first copied to <user data>/backups/<client>/<file>.<timestamp>; writes go to a
@@ -77,7 +79,7 @@ class FilePlan:
 class Client:
     key: str
     label: str
-    files: list[tuple[Path, str]]  # (path, kind: "claude-code" | "mcp" | "hooks")
+    files: list[tuple[Path, str]]  # (path, kind: "claude-code" | "mcp" | "hooks" | "antigravity-hooks")
     installed: bool
 
 
@@ -119,7 +121,22 @@ def detect_clients(home: Path | None = None, env: dict | None = None, platform: 
     clients.append(Client("cursor", "Cursor", [(home / ".cursor" / "mcp.json", "mcp")], (home / ".cursor").is_dir()))
     windsurf = home / ".codeium" / "windsurf"
     clients.append(Client("windsurf", "Windsurf", [(windsurf / "mcp_config.json", "mcp")], windsurf.is_dir()))
+    clients.append(antigravity_client(home))
     return clients
+
+
+def antigravity_client(home: Path) -> Client:
+    """Antigravity 2.0, its CLI (`agy`) and the IDE share ~/.gemini/config/ for MCP servers and hooks. A bare
+    ~/.gemini is not enough: Gemini CLI uses it too, so an Antigravity product folder must exist."""
+    gemini = home / ".gemini"
+    config = gemini / "config"
+    installed = config.is_dir() or any((gemini / d).is_dir() for d in ("antigravity", "antigravity-cli", "antigravity-ide"))
+    files = [(config / "mcp_config.json", "mcp")]
+    legacy = gemini / "antigravity" / "mcp_config.json"  # read by pre-2.0 builds; never created
+    if legacy.is_file() and not _same(legacy, files[0][0]):
+        files.append((legacy, "mcp"))
+    files.append((config / "hooks.json", "antigravity-hooks"))
+    return Client("antigravity", "Antigravity", files, installed)
 
 
 # ----------------------------------------------------------------------------------------- entries
@@ -216,6 +233,54 @@ def edit_hooks(commands: dict[str, str]) -> Callable[[dict], list[Change]]:
     return edit
 
 
+AG_HOOK_NAME = "cortel"
+
+
+def edit_antigravity_hooks(commands: dict[str, str]) -> Callable[[dict], list[Change]]:
+    """Antigravity's hooks.json: {"<hook name>": {"enabled": bool, "<Event>": [handler, ...]}}, where
+    SessionStart and Stop take a flat list of {"type": "command", "command", "timeout"} handlers. Ours live
+    under the named hook `cortel`; a cortel handler found under another name is removed so it cannot run
+    twice. `"enabled": false` set by the user on our hook is left alone."""
+    def edit(data: dict) -> list[Change]:
+        ours = data.get(AG_HOOK_NAME)
+        if ours is None:
+            ours = data[AG_HOOK_NAME] = {}
+        if not isinstance(ours, dict):
+            raise ValueError(f"{AG_HOOK_NAME} is not an object")
+        changes = []
+        for event, command in commands.items():
+            sub = command.rsplit(" ", 1)[-1]
+            target = f"{AG_HOOK_NAME}.{event}"
+
+            def is_ours(h: Any, sub: str = sub) -> bool:
+                m = _HOOK_CMD.search(str(h.get("command", ""))) if isinstance(h, dict) else None
+                return bool(m) and m.group(2) == sub
+
+            for name, spec in list(data.items()):
+                if name == AG_HOOK_NAME or not isinstance(spec, dict) or not isinstance(spec.get(event), list):
+                    continue
+                for h in [h for h in spec[event] if is_ours(h)]:
+                    spec[event].remove(h)
+                    changes.append(Change(f"{name}.{event}", "remove", h.get("command"), None))
+            handlers = ours.setdefault(event, [])
+            if not isinstance(handlers, list):
+                raise ValueError(f"{target} is not a list")
+            found = [h for h in handlers if is_ours(h)]
+            if not found:
+                handlers.append({"type": "command", "command": command, "timeout": HOOK_TIMEOUT})
+                changes.append(Change(target, "add", None, command))
+                continue
+            for h in found[1:]:
+                handlers.remove(h)
+                changes.append(Change(target, "remove", h.get("command"), None))
+            first, before = found[0], dict(found[0])
+            first.update({"type": "command", "command": command})
+            first.setdefault("timeout", HOOK_TIMEOUT)
+            changes.append(Change(target, "unchanged" if first == before else "update", before.get("command"), command))
+        return changes
+    return edit
+
+
 # ----------------------------------------------------------------------------------------- files
 def _load(path: Path) -> tuple[dict, str]:
     if not path.exists():
@@ -279,11 +344,11 @@ def build_plans(clients: list[Client], name: str, extra_args: list[str], env: di
     plans = []
     for c in clients:
         for path, kind in c.files:
-            if kind == "hooks":
+            if kind in ("hooks", "antigravity-hooks"):
                 if not hook_events:
                     continue
                 cmds = {HOOK_EVENTS[e][0]: hook_command(HOOK_EVENTS[e][1], extra_args) for e in hook_events}
-                edit = edit_hooks(cmds)
+                edit = edit_hooks(cmds) if kind == "hooks" else edit_antigravity_hooks(cmds)
             else:
                 # vault/db reach the server through env (CORTEL_VAULT/DB); hooks get them as flags
                 edit = edit_servers(name, server_entry([], env, claude_code=kind == "claude-code"))
@@ -379,7 +444,7 @@ def run_init(selected: list[str] | None, hook_events: list[str], name: str, extr
     active = [c for c in wanted if c.installed]
     skipped = [c for c in wanted if not c.installed]
     if not active:
-        out("No supported MCP client found (Claude Code, Claude Desktop, Cursor, Windsurf).")
+        out("No supported MCP client found (Claude Code, Claude Desktop, Cursor, Windsurf, Antigravity).")
         return 1
     plans = build_plans(active, name, extra_args, env, hook_events)
     out(format_plan(active, plans, skipped))
@@ -414,4 +479,7 @@ def run_init(selected: list[str] | None, hook_events: list[str], name: str, extr
     if any(c.key == "claude-code" for c in active):
         out("\nTip: add these rules to ~/.claude/CLAUDE.md (or a project CLAUDE.md / AGENTS.md) so agents use "
             "the memory reliably:\n\n" + CLAUDE_MD_SNIPPET)
+    elif any(c.key == "antigravity" for c in active):
+        out("\nTip: add these rules to a GEMINI.md or AGENTS.md rules file so the agent uses the memory "
+            "reliably:\n\n" + CLAUDE_MD_SNIPPET)
     return 1 if errors else 0

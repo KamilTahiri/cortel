@@ -165,13 +165,13 @@ def main(argv: list[str] | None = None) -> int:
     p_sc = sub.add_parser("install-shortcut", help="Windows Start Menu/Desktop shortcut that opens `app` (no console)")
     p_sc.add_argument("--desktop", action="store_true", help="create the Desktop shortcut")
     p_sc.add_argument("--start-menu", action="store_true", help="create the Start Menu shortcut")
-    sub.add_parser("hook-stop", help="opt-in Claude Code Stop hook (reads the hook JSON on stdin)")
-    p_init = sub.add_parser("init", help="register the cortel MCP server (and Claude Code hooks) in your MCP clients")
-    p_init.add_argument("--client", action="append", choices=["claude-code", "claude-desktop", "cursor", "windsurf", "all"],
+    sub.add_parser("hook-stop", help="opt-in Stop hook for Claude Code or Antigravity (reads the hook JSON on stdin)")
+    p_init = sub.add_parser("init", help="register the cortel MCP server (and the agent hooks) in your MCP clients")
+    p_init.add_argument("--client", action="append", choices=["claude-code", "claude-desktop", "cursor", "windsurf", "antigravity", "all"],
                         help="client to set up (repeatable; default: every installed one)")
     p_init.add_argument("--hooks", default="stop,start",
-                        help="Claude Code hooks to add: comma list of stop,start (default: both)")
-    p_init.add_argument("--no-hooks", action="store_true", help="do not add any Claude Code hooks")
+                        help="hooks to add (Claude Code, Antigravity): comma list of stop,start (default: both)")
+    p_init.add_argument("--no-hooks", action="store_true", help="do not add any hooks")
     p_init.add_argument("--name", default="cortel", help="MCP server name in the configs (default: cortel)")
     p_init.add_argument("--dry-run", action="store_true", help="show the plan, write nothing")
     p_init.add_argument("--yes", "-y", action="store_true", help="apply without asking")
@@ -181,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
     p_rn.add_argument("new_name")
     p_rn.add_argument("--dry-run", action="store_true", help="show what would change, change nothing")
     p_rn.add_argument("--merge", action="store_true", help="merge into NEW even if it already has memories")
-    p_hs = sub.add_parser("hook-start", help="opt-in Claude Code SessionStart hook: a short project brief")
+    p_hs = sub.add_parser("hook-start", help="opt-in SessionStart hook for Claude Code or Antigravity: a short project brief")
     p_hs.add_argument("--max-tokens", type=int, default=250, help="upper bound for the brief (default 250)")
     args = parser.parse_args(argv)
 
@@ -240,7 +240,8 @@ def main(argv: list[str] | None = None) -> int:
     if command == "hook-start":
         from cortel.hooks import run_start_hook
 
-        return run_start_hook(settings.db_path, max_tokens=args.max_tokens)
+        return run_start_hook(settings.db_path, max_tokens=args.max_tokens,
+                              state_dir=settings.db_path.parent / ".hook_state")
 
     if command == "ui":
         from cortel.ui import serve

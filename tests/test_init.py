@@ -163,3 +163,80 @@ def test_verify_talks_mcp_to_the_configured_server(tmp_path):
 def test_hook_detection(command, sub):
     m = cl._HOOK_CMD.search(command)
     assert (m.group(2) if m else None) == sub
+
+
+# ------------------------------------------------------------------------------------------ Antigravity
+def _antigravity_home(tmp_path, legacy=True):
+    home = tmp_path / "home"
+    (home / ".gemini" / "config").mkdir(parents=True)
+    if legacy:
+        _write(home / ".gemini" / "antigravity" / "mcp_config.json", {"mcpServers": {
+            "second-brain": {"command": "py.exe", "args": ["-m", "second_brain", "serve"],
+                             "env": {"SECOND_BRAIN_VAULT": "C:\\v"}}}})
+    return home
+
+
+def test_antigravity_detection_needs_an_antigravity_folder_not_just_gemini_cli(tmp_path):
+    home = tmp_path / "home"
+    (home / ".gemini").mkdir(parents=True)
+    _write(home / ".gemini" / "settings.json", {"mcpServers": {}})  # Gemini CLI only
+    assert not {c.key: c for c in cl.detect_clients(home, {}, "linux")}["antigravity"].installed
+    (home / ".gemini" / "antigravity-cli").mkdir()
+    ag = {c.key: c for c in cl.detect_clients(home, {}, "darwin")}["antigravity"]
+    assert ag.installed and [(p.relative_to(home).as_posix(), k) for p, k in ag.files] == [
+        (".gemini/config/mcp_config.json", "mcp"), (".gemini/config/hooks.json", "antigravity-hooks")]
+    ag = cl.antigravity_client(_antigravity_home(tmp_path / "b"))
+    assert [p.parent.name for p, _ in ag.files] == ["config", "antigravity", "config"]  # legacy file only if present
+
+
+def test_antigravity_init_registers_server_and_named_hooks_idempotently(tmp_path):
+    home = _antigravity_home(tmp_path)
+    config = home / ".gemini" / "config"
+    _write(config / "mcp_config.json", '{\n    "mcpServers": {\n        "polyforge": {"command": "pf.exe",'
+           ' "$typeName": "exa.x"}\n    }\n}\n')
+    _write(config / "hooks.json", {"lint": {"PostToolUse": [{"matcher": "*", "hooks": [{"command": "lint.sh"}]}]},
+                                   "old": {"Stop": [{"command": "cortel hook-stop"}, {"command": "notify.exe"}]}})
+    code, out = _run(home, {}, selected=["antigravity"])
+    assert code == 0 and "add       cortel.SessionStart" in out and "remove    old.Stop" in out
+    mcp = _read(config / "mcp_config.json")
+    assert mcp["mcpServers"]["polyforge"] == {"command": "pf.exe", "$typeName": "exa.x"}
+    entry = mcp["mcpServers"]["cortel"]
+    assert "type" not in entry and entry["args"] == ["-m", "cortel", "serve"]
+    assert '    "mcpServers"' in (config / "mcp_config.json").read_text(encoding="utf-8")  # 4-space indent kept
+    legacy = _read(home / ".gemini" / "antigravity" / "mcp_config.json")["mcpServers"]
+    assert list(legacy) == ["cortel"] and legacy["cortel"]["env"] == {"CORTEL_VAULT": "C:\\v"}
+    hooks = _read(config / "hooks.json")
+    assert hooks["lint"]["PostToolUse"][0]["hooks"] == [{"command": "lint.sh"}]
+    assert hooks["old"]["Stop"] == [{"command": "notify.exe"}]
+    for event, sub in (("SessionStart", "hook-start"), ("Stop", "hook-stop")):
+        (handler,) = hooks["cortel"][event]  # flat list of handlers, no matcher group
+        assert handler["type"] == "command" and handler["timeout"] == 10 and handler["command"].endswith(f"-m cortel {sub}")
+
+    snapshot = {p: p.read_bytes() for p in home.rglob("*.json")}
+    code, out = _run(home, {}, selected=["antigravity"])
+    assert code == 0 and "Nothing to change" in out
+    assert {p: p.read_bytes() for p in home.rglob("*.json")} == snapshot
+
+
+def test_antigravity_keeps_a_disabled_hook_disabled_and_respects_no_hooks(tmp_path):
+    home = _antigravity_home(tmp_path, legacy=False)
+    hooks_file = home / ".gemini" / "config" / "hooks.json"
+    _write(hooks_file, {"cortel": {"enabled": False, "Stop": [{"type": "command", "command": "cortel hook-stop"}]}})
+    _run(home, {}, selected=["antigravity"], hook_events=["stop"])
+    ours = _read(hooks_file)["cortel"]
+    assert ours["enabled"] is False and "SessionStart" not in ours and len(ours["Stop"]) == 1
+    assert ours["Stop"][0]["command"].endswith("-m cortel hook-stop")
+    before = hooks_file.read_bytes()
+    code, out = _run(home, {}, selected=["antigravity"], hook_events=[])
+    assert "hooks.json" not in out and hooks_file.read_bytes() == before
+
+
+def test_antigravity_dry_run_writes_nothing_and_bad_hooks_file_is_left_alone(tmp_path):
+    home = _antigravity_home(tmp_path, legacy=False)
+    code, out = _run(home, {}, selected=["antigravity"], dry_run=True)
+    assert code == 0 and "Dry run" in out and "(new file)" in out and not list(home.rglob("*.json"))
+    bad = home / ".gemini" / "config" / "hooks.json"
+    _write(bad, '{"cortel": []}')
+    code, out = _run(home, {}, selected=["antigravity"])
+    assert code == 1 and "ERROR" in out and bad.read_text(encoding="utf-8") == '{"cortel": []}'
+    assert "cortel" in _read(home / ".gemini" / "config" / "mcp_config.json")["mcpServers"]  # the other file still went in

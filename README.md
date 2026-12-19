@@ -10,14 +10,14 @@
   <img src="assets/demo.gif" width="960" alt="Cortel's Graph view replaying a vault's growth, then focusing a decision and its evolution">
 </p>
 
-Cortel gives Claude Code, Codex, Gemini CLI or any MCP client a long-term memory for *why* things are the way
+Cortel gives Claude Code, Codex, Gemini CLI, Antigravity or any MCP client a long-term memory for *why* things are the way
 they are: decisions and the alternatives you rejected, non-obvious root causes, tooling gotchas. Memories are
 plain Markdown files you own; the agent finds them with a few hundred tokens instead of re-reading your repo.
 
 ## Why Cortel?
 
 - **Every project, any MCP client.** One memory across all your repos, shared by Claude Code, Claude Desktop,
-  Cursor, Windsurf, Codex or Gemini CLI, instead of notes tied to one folder and one tool.
+  Cursor, Windsurf, Google Antigravity, Codex or Gemini CLI, instead of notes tied to one folder and one tool.
 - **Decisions evolve, they aren't overwritten.** A changed decision becomes a new memory linked to the old one
   (`supersedes`), so the history of *why* stays readable. Default searches only see what is current.
 - **100% deterministic, zero background LLMs.** SQLite + FTS5 + a small local embedding model over plain Markdown
@@ -45,12 +45,12 @@ pipx install "cortel[desktop] @ git+https://github.com/KamilTahiri/cortel"
 Leave out `[desktop]` if you only want the MCP server and the browser dashboard. The first search downloads the
 embedding model (~250 MB, once).
 
-**Connect your MCP clients** (Claude Code, Claude Desktop, Cursor, Windsurf). `init` shows what it will change,
+**Connect your MCP clients** (Claude Code, Claude Desktop, Cursor, Windsurf, Google Antigravity). `init` shows what it will change,
 backs files up and asks before writing:
 
 ```powershell
 cortel init --dry-run      # show the plan only
-cortel init                # register the server + the Claude Code hooks
+cortel init                # register the server + the Claude Code / Antigravity hooks
 ```
 
 For any other client, run `cortel serve` over stdio:
@@ -83,8 +83,8 @@ cortel --vault demo_vault --db demo.db app
   force-directed constellation, click-to-focus on a decision's neighbourhood and evolution, and Growth Replay
   from the first memory to today. → [Desktop app](docs/reference.md#desktop-app) ·
   [Graph](docs/reference.md#graph-the-knowledge-universe)
-- **Claude Code hooks** — `SessionStart` injects a ~200-token brief of the project's key decisions; `Stop`
-  nudges Claude once per long session to save a lasting *why*. → [Hooks](docs/reference.md#claude-code-hooks)
+- **Claude Code & Antigravity hooks** — `SessionStart` injects a ~200-token brief of the project's key decisions;
+  `Stop` nudges the agent once per long session to save a lasting *why*. → [Hooks](docs/reference.md#hooks-claude-code-and-antigravity)
 - **Secret & injection guardrails** — unambiguous credentials and hidden Unicode are refused, prompt-injection
   phrasing is flagged and kept out of briefs. → [Guardrails](docs/architecture.md#guardrails-secrets-and-memory-poisoning)
 - **Reference library** — ingest PDFs, web pages and Markdown into a separate, page-accurate search layer that
@@ -103,7 +103,7 @@ Agents use eight MCP tools: `search_index` → `traverse_graph` → `read_memory
 | Command | What it does |
 |---|---|
 | `cortel serve` | MCP server over stdio (default command) |
-| `cortel init` | register the MCP server and Claude Code hooks in installed clients |
+| `cortel init` | register the MCP server and the Claude Code / Antigravity hooks in installed clients |
 | `cortel app` / `cortel ui` | desktop app / browser dashboard |
 | `cortel doctor` | read-only health check (exit code 1 on issues) |
 | `cortel search "query" [--library]` | search memories (or the library) from the terminal |
@@ -111,7 +111,7 @@ Agents use eight MCP tools: `search_index` → `traverse_graph` → `read_memory
 | `cortel stats` | MCP tool usage: calls, errors, latency, estimated tokens |
 | `cortel ingest` / `ingest-list` / `ingest-remove` | manage reference-library documents |
 | `cortel rename-project "OldApp" "NewApp"` | rename a project across the vault (`--dry-run` to preview) |
-| `cortel hook-start` / `cortel hook-stop` | Claude Code `SessionStart` / `Stop` hooks |
+| `cortel hook-start` / `cortel hook-stop` | `SessionStart` / `Stop` hooks (Claude Code, Antigravity) |
 | `cortel install-shortcut` | Windows: Start Menu + Desktop shortcuts for the app |
 
 All options, environment variables (`CORTEL_HOME`, `CORTEL_VAULT`, ...) and data locations are in

@@ -1,6 +1,6 @@
 # Cortel reference
 
-The complete reference for Cortel's MCP tools, CLI commands, configuration, Claude Code hooks and the desktop
+The complete reference for Cortel's MCP tools, CLI commands, configuration, agent hooks and the desktop
 app. For how search, guardrails and sync work under the hood, see [architecture.md](architecture.md). Back to
 the [README](../README.md).
 
@@ -11,7 +11,7 @@ the [README](../README.md).
 - [`cortel init`](#cortel-init)
 - [`cortel rename-project`](#cortel-rename-project)
 - [`cortel doctor`](#cortel-doctor)
-- [Claude Code hooks](#claude-code-hooks)
+- [Hooks (Claude Code and Antigravity)](#hooks-claude-code-and-antigravity)
 - [Web UI](#web-ui)
 - [Desktop app](#desktop-app)
 - [Graph: the knowledge universe](#graph-the-knowledge-universe)
@@ -95,17 +95,28 @@ previous model would keep fighting over the vector table.
 
 ```powershell
 cortel init --dry-run      # show the plan only
-cortel init                # register the server + the Claude Code Stop/SessionStart hooks
+cortel init                # register the server + the Stop/SessionStart hooks (Claude Code, Antigravity)
 ```
 
-`init` finds Claude Code, Claude Desktop (including the Microsoft Store build on Windows), Cursor and Windsurf,
-shows exactly what it will change and asks before writing. It only touches its own entries
-(`mcpServers.cortel` and the `cortel hook-*` hooks), keeps env vars you set on its entry, backs every file up
+`init` finds Claude Code, Claude Desktop (including the Microsoft Store build on Windows), Cursor, Windsurf and
+Google Antigravity, shows exactly what it will change and asks before writing. It only touches its own entries
+(`mcpServers.cortel`, the `cortel hook-*` hooks and, in Antigravity's `hooks.json`, the named hook `cortel`), keeps env vars you set on its entry, backs every file up
 first (to `<data folder>/backups/`), skips a config that doesn't parse, and changes nothing on a second run.
 
-Options: `--client claude-code|claude-desktop|cursor|windsurf` (repeatable), `--hooks stop,start` or
+Options: `--client claude-code|claude-desktop|cursor|windsurf|antigravity|all` (repeatable), `--hooks stop,start` or
 `--no-hooks`, `--yes`, `--verify` (start the server once and check that it answers MCP). It prints a
-`CLAUDE.md` snippet with the usage rules instead of editing your `CLAUDE.md`.
+`CLAUDE.md` snippet with the usage rules instead of editing your `CLAUDE.md` (for Antigravity: paste it into a
+`GEMINI.md` or `AGENTS.md` rules file).
+
+**Antigravity** (the 2.0 app, the `agy` CLI and the IDE) counts as installed when `~/.gemini/config/` or one of
+`~/.gemini/antigravity`, `antigravity-cli`, `antigravity-ide` exists; a bare `~/.gemini` (Gemini CLI) is not
+enough. The paths are the same on Windows, macOS and Linux:
+
+| File | What `init` writes |
+|---|---|
+| `~/.gemini/config/mcp_config.json` | `mcpServers.cortel` (stdio `command`/`args`/`env`); the file `agy mcp list` reads |
+| `~/.gemini/antigravity/mcp_config.json` | the same entry, only if this pre-2.0 file already exists (never created) |
+| `~/.gemini/config/hooks.json` | the named hook `cortel` with `SessionStart` and `Stop` handlers |
 
 Manual setup: `claude mcp add --scope user cortel -- cortel serve`, or for any other MCP client run
 `cortel serve` over stdio:
@@ -159,9 +170,12 @@ ones too) and lists softer guardrail findings as warnings.
 - Advisory warnings never change the exit code: `long_summary` (an active memory's summary over 35 words) and
   `long_body` (over 400 words).
 
-## Claude Code hooks
+## Hooks (Claude Code and Antigravity)
 
-`cortel init` adds both hooks for you. To configure them by hand, add them to `~/.claude/settings.json`.
+`cortel init` adds both hooks for you, for Claude Code and for Antigravity. The same `hook-start` / `hook-stop`
+commands serve both: they recognise Antigravity's camelCase payload (`conversationId`, `transcriptPath`,
+`hookEventName`) and answer in its format. To configure them by hand, add them to `~/.claude/settings.json`
+(Claude Code) or `~/.gemini/config/hooks.json` (Antigravity, see [below](#antigravity-hooksjson)).
 
 ### Capture hook (`Stop`)
 
@@ -180,6 +194,13 @@ inside its own continuation, loads no model and scans the transcript in tens of 
 ```
 
 `PreCompact` was considered and rejected: it cannot reach the model before compaction, so it cannot trigger a save.
+
+In Antigravity the hook reads `transcriptPath` (`.../brain/<conversation>/.system_generated/logs/transcript_full.jsonl`),
+counts the model's `tool_calls`, treats `edit_file`, `write_file`, `write_to_file`, `replace_file_content` and
+`multi_replace_file_content` as file edits and a `call_mcp_tool` whose `ToolName` is `write_memory`,
+`supersede_memory`, `update_memory` or `archive_memory` as a save. It answers `{"decision": "continue", "reason":
+...}`, which Antigravity injects as a system message. It stays silent when `continuationActive` is true and
+whenever `terminationReason` is anything but `NO_TOOL_CALL` (errors, cancels, limits).
 
 ### Project brief (`SessionStart`)
 
@@ -203,6 +224,10 @@ Recent:
   No match means no output and no tokens.
 - **Deterministic and fast:** one read-only query on `memory.db`; no model, no network, no LLM. Resumed
   sessions get nothing (the brief is already in the transcript); `startup`, `clear` and `compact` do.
+- **Antigravity:** the project comes from `cwd` (or the first of `workspacePaths`) and the brief is returned as
+  `{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`. Antigravity sends no `source` field and keeps
+  injected system messages in the conversation, so each conversation is briefed once (a marker per
+  `conversationId` in `.hook_state/` next to `memory.db`) instead of again on resume.
 - Memories that trip the injection guardrails are never put into the brief. Each brief is logged to
   `usage.jsonl` as `hook-start`, so its token cost shows up in `cortel stats` and the Usage tab.
 
@@ -210,6 +235,24 @@ Recent:
 { "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "timeout": 10,
     "command": "cortel hook-start" }] }] } }
 ```
+
+### Antigravity `hooks.json`
+
+Antigravity's hooks file maps a hook *name* to its events; `SessionStart` and `Stop` take a flat list of
+handlers (no `matcher` group). Commands run through `cmd /c` on Windows (`sh -c` elsewhere) from the folder
+holding `hooks.json`, so `init` writes the full path of the Python that runs Cortel:
+
+```json
+{
+  "cortel": {
+    "SessionStart": [{ "type": "command", "command": "cortel hook-start", "timeout": 10 }],
+    "Stop": [{ "type": "command", "command": "cortel hook-stop", "timeout": 10 }]
+  }
+}
+```
+
+Set `"enabled": false` on the `cortel` hook to switch both off; `init` leaves that setting alone. Antigravity
+parses hook output strictly (an unknown key voids it), so Cortel's answers contain only the documented keys.
 
 ## Web UI
 

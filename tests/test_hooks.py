@@ -149,3 +149,90 @@ def test_brief_skips_injection_like_memories_and_respects_the_budget(brain, sett
     log = usage_path(settings.db_path).read_text(encoding="utf-8").splitlines()
     entry = json.loads(log[-1])
     assert entry["tool"] == "hook-start" and entry["input_chars"] == 0 and entry["output_chars"] == len(brief)
+
+
+# ------------------------------------------------------------------------------------------ Antigravity
+from cortel.hooks import is_antigravity, scan_antigravity_transcript  # noqa: E402
+
+
+def _ag_transcript(tmp_path, tools, name="ag.jsonl", encoded=False):
+    """Antigravity steps: model steps carry tool_calls; MCP tools go through call_mcp_tool."""
+    path = tmp_path / name
+    lines = [json.dumps({"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "content": "hi"})]
+    for i, tool in enumerate(tools, 1):
+        if tool.startswith("mcp:"):
+            server, tool_name = tool[4:].split("/")
+            q = (lambda v: json.dumps(v)) if encoded else (lambda v: v)
+            call = {"name": "call_mcp_tool", "args": {"ServerName": q(server), "ToolName": q(tool_name), "Arguments": {}}}
+        else:
+            call = {"name": tool, "args": {}}
+        lines.append(json.dumps({"step_index": i, "source": "MODEL", "type": "PLANNER_RESPONSE", "tool_calls": [call]}))
+    lines.append('{"broken": "tool_calls"')
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return path
+
+
+def _ag_stop(path, conversation="c1", active=False, reason="NO_TOOL_CALL"):
+    return {"conversationId": conversation, "transcriptPath": str(path), "hookEventName": "Stop",
+            "continuationActive": active, "terminationReason": reason, "executionNum": 0, "fullyIdle": True,
+            "workspacePaths": ["C:\\w"], "cwd": "C:\\w"}
+
+
+def test_antigravity_payloads_are_recognised():
+    assert is_antigravity({"hookEventName": "Stop"}) and is_antigravity({"conversationId": "x"})
+    assert not is_antigravity({"session_id": "s", "hook_event_name": "Stop"})
+
+
+def test_antigravity_stop_nudges_once_with_continue(tmp_path):
+    t = _ag_transcript(tmp_path, ["read_file"] * MIN_TOOL_CALLS + ["edit_file"])
+    state = tmp_path / "state"
+    first = decide(_ag_stop(t), state)
+    assert first == {"decision": "continue", "reason": first["reason"]} and "write_memory" in first["reason"]
+    assert decide(_ag_stop(t), state) is None
+    out = io.StringIO()
+    run_stop_hook(state, io.StringIO(json.dumps(_ag_stop(t, "c2"))), out)
+    assert set(json.loads(out.getvalue())) == {"decision", "reason"}  # Antigravity rejects unknown keys
+
+
+def test_antigravity_stop_stays_silent_when_it_should(tmp_path):
+    state = tmp_path / "state"
+    edits = ["write_file"] * 40
+    assert scan_antigravity_transcript(_ag_transcript(tmp_path, edits + ["mcp:cortel/write_memory"], "s.jsonl",
+                                                      encoded=True)) == (41, True, True)
+    cases = [
+        (_ag_stop(_ag_transcript(tmp_path, ["read_file"] * 60, "a.jsonl"), "a"), "reads only"),
+        (_ag_stop(_ag_transcript(tmp_path, edits + ["mcp:my-memory/supersede_memory"], "b.jsonl"), "b"), "saved"),
+        (_ag_stop(_ag_transcript(tmp_path, edits, "c.jsonl"), "c", active=True), "already continuing"),
+        (_ag_stop(_ag_transcript(tmp_path, edits, "d.jsonl"), "d", reason="USER_CANCELED"), "cancelled"),
+        (_ag_stop(_ag_transcript(tmp_path, edits, "e.jsonl"), "e", reason="ERROR"), "error"),
+        (_ag_stop(tmp_path / "missing.jsonl", "f"), "no transcript"),
+        (_ag_stop(_ag_transcript(tmp_path, edits, "g.jsonl"), "../.."), "unsafe id"),
+    ]
+    for payload, why in cases:
+        assert decide(payload, state) is None, why
+    other_mcp = _ag_transcript(tmp_path, edits + ["mcp:Roblox_Studio/execute_luau"], "h.jsonl")
+    assert decide(_ag_stop(other_mcp, "h"), state)["decision"] == "continue"  # another server's tool is no save
+
+
+def _ag_start(settings, cwd, state=None, conversation="c1", key="cwd"):
+    out = io.StringIO()
+    payload = {"conversationId": conversation, "hookEventName": "SessionStart", "modelName": "auto",
+               "transcriptPath": "x", "artifactDirectoryPath": "y"}
+    payload.update({"cwd": str(cwd)} if key == "cwd" else {"workspacePaths": [str(cwd)]})
+    assert run_start_hook(settings.db_path, io.StringIO(json.dumps(payload)), out, state_dir=state) == 0
+    return json.loads(out.getvalue()) if out.getvalue() else None
+
+
+def test_antigravity_start_injects_a_system_message_once_per_conversation(brain, settings, tmp_path):
+    brain.write_memory("Plan/diff/apply pipeline", "architecture", "Harbor", "s", "b")
+    repo = _repo(tmp_path)
+    state = tmp_path / "state"
+    answer = _ag_start(settings, repo / "src", state)
+    assert list(answer) == ["injectSteps"]  # strict protojson: only documented keys
+    (step,) = answer["injectSteps"]
+    assert list(step) == ["systemMessage"] and list(step["systemMessage"]) == ["systemMessage"]
+    assert step["systemMessage"]["systemMessage"].startswith('Cortel memory for project "Harbor"')
+    assert step["systemMessage"]["systemMessage"] == _start(settings, repo / "src")  # same brief as Claude Code
+    assert _ag_start(settings, repo, state) is None  # same conversation again (resume): already in it
+    assert _ag_start(settings, repo, state, conversation="c2", key="workspacePaths") == answer
+    assert _ag_start(settings, _repo(tmp_path, "Unknown"), state, conversation="c3") is None

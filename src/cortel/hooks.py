@@ -1,4 +1,5 @@
-"""Opt-in Claude Code hooks: a SessionStart project brief and one end-of-session nudge to save.
+"""Opt-in agent hooks (Claude Code and Antigravity): a SessionStart project brief and one
+end-of-session nudge to save.
 
 `cortel hook-start` (SessionStart) maps the session's working directory to a vault project and
 injects a short brief: the project's hub decisions and recent memories, titles and ids only (~250
@@ -12,6 +13,11 @@ session, asks Claude to consider `write_memory` -- but only when the session was
 (many tool calls, including file edits) and nothing was saved to cortel yet. Trivial
 chats, Q&A and sessions that already saved a memory are never interrupted. No model, no
 database, no network: it only scans the transcript JSONL. Any problem means "stay silent".
+
+Both hooks read Claude Code's payload (`session_id`, `transcript_path`, `stop_hook_active`) and
+Antigravity's (`conversationId`, `transcriptPath`, `continuationActive`, camelCase, recognised by
+`hookEventName`) and answer in the format of the client that called them. Antigravity parses hook
+output strictly, so its answers contain only the documented keys.
 """
 
 from __future__ import annotations
@@ -25,6 +31,8 @@ from pathlib import Path
 
 MIN_TOOL_CALLS = 25
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
+# Antigravity's file-changing tools, across the 2.0 app, the CLI and the IDE
+AG_EDIT_TOOLS = {"edit_file", "write_file", "write_to_file", "replace_file_content", "multi_replace_file_content"}
 SAVE_TOOLS = ("write_memory", "supersede_memory", "update_memory", "archive_memory")
 _STATE_TTL = 7 * 24 * 3600
 
@@ -35,6 +43,11 @@ REASON = (
     "write_memory/supersede_memory (with source_ref). If nothing qualifies, do not save anything "
     "and end your turn without comment."
 )
+
+
+def is_antigravity(payload: dict) -> bool:
+    """Antigravity payloads are camelCase and always name the event in `hookEventName`."""
+    return "hookEventName" in payload or "conversationId" in payload
 
 
 def scan_transcript(path: Path) -> tuple[int, bool, bool]:
@@ -59,30 +72,86 @@ def scan_transcript(path: Path) -> tuple[int, bool, bool]:
     return calls, edited, saved
 
 
-def decide(payload: dict, state_dir: Path) -> dict | None:
-    """The hook's JSON answer, or None to let Claude stop normally."""
-    if payload.get("stop_hook_active"):
-        return None  # we are already inside a continuation: never loop
-    session = "".join(c for c in str(payload.get("session_id", "")) if c.isalnum() or c in "-_")[:80]
-    transcript = Path(str(payload.get("transcript_path", "")))
-    if not session or not transcript.is_file():
-        return None
-    marker = state_dir / f"{session}.nudged"
-    if marker.exists():
-        return None
-    calls, edited, saved = scan_transcript(transcript)
-    if saved or not edited or calls < MIN_TOOL_CALLS:
-        return None
-    state_dir.mkdir(parents=True, exist_ok=True)
-    marker.write_text(str(int(time.time())), encoding="utf-8")
+def _arg(value) -> str:
+    """Antigravity's `transcript.jsonl` stores tool args JSON-encoded ('"write_memory"');
+    `transcript_full.jsonl` (the one hooks are given) stores them plain."""
+    text = str(value or "")
+    if text.startswith('"'):
+        try:
+            return str(json.loads(text))
+        except ValueError:
+            pass
+    return text
+
+
+def scan_antigravity_transcript(path: Path) -> tuple[int, bool, bool]:
+    """(tool calls, any file edit, any cortel save) for an Antigravity transcript: one JSON step per line,
+    model steps carry `tool_calls: [{name, args}]`, and MCP tools run through `call_mcp_tool` with
+    `args.ToolName` (any `ServerName`, so whatever key the user registered Cortel under counts)."""
+    calls, edited, saved = 0, False, False
+    with open(path, encoding="utf-8-sig", errors="replace") as f:
+        for line in f:
+            if '"tool_calls"' not in line:
+                continue
+            try:
+                step = json.loads(line)
+            except ValueError:
+                continue
+            tool_calls = step.get("tool_calls") if isinstance(step, dict) else None
+            for call in tool_calls if isinstance(tool_calls, list) else []:
+                if not isinstance(call, dict):
+                    continue
+                name = str(call.get("name", ""))
+                calls += 1
+                edited = edited or name in AG_EDIT_TOOLS
+                if name == "call_mcp_tool":
+                    args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                    saved = saved or _arg(args.get("ToolName")) in SAVE_TOOLS
+    return calls, edited, saved
+
+
+def _session_key(value) -> str:
+    return "".join(c for c in str(value or "") if c.isalnum() or c in "-_")[:80]
+
+
+def _prune(state_dir: Path, pattern: str) -> None:
     now = time.time()
-    for old in state_dir.glob("*.nudged"):  # keep the state folder tiny
+    for old in state_dir.glob(pattern):  # keep the state folder tiny
         try:
             if now - old.stat().st_mtime > _STATE_TTL:
                 old.unlink()
         except OSError:
             pass
-    return {"decision": "block", "reason": REASON}
+
+
+def decide(payload: dict, state_dir: Path) -> dict | None:
+    """The hook's JSON answer, or None to let the agent stop normally."""
+    antigravity = is_antigravity(payload)
+    if antigravity:
+        if payload.get("continuationActive"):
+            return None  # a Stop hook already kept the agent going this turn: never loop
+        if payload.get("terminationReason", "NO_TOOL_CALL") != "NO_TOOL_CALL":
+            return None  # error, cancel, budget or limit: not the moment to ask for more work
+        session, transcript = _session_key(payload.get("conversationId")), payload.get("transcriptPath")
+    else:
+        if payload.get("stop_hook_active"):
+            return None  # we are already inside a continuation: never loop
+        session, transcript = _session_key(payload.get("session_id")), payload.get("transcript_path")
+    transcript = Path(str(transcript or ""))
+    if not session or not transcript.is_file():
+        return None
+    marker = state_dir / f"{session}.nudged"
+    if marker.exists():
+        return None
+    scan = scan_antigravity_transcript if antigravity else scan_transcript
+    calls, edited, saved = scan(transcript)
+    if saved or not edited or calls < MIN_TOOL_CALLS:
+        return None
+    state_dir.mkdir(parents=True, exist_ok=True)
+    marker.write_text(str(int(time.time())), encoding="utf-8")
+    _prune(state_dir, "*.nudged")
+    # Antigravity: "continue" re-enters the loop and injects `reason` as a system message
+    return {"decision": "continue" if antigravity else "block", "reason": REASON}
 
 
 def run_stop_hook(state_dir: Path, stdin=None, stdout=None) -> int:
@@ -212,20 +281,47 @@ def _neg(stamp: str) -> str:
     return "".join(chr(0x10FFFF - ord(c)) for c in stamp)
 
 
-def run_start_hook(db_path: Path, stdin=None, stdout=None, max_tokens: int = BRIEF_TOKENS) -> int:
+def _start_cwd(payload: dict) -> Path:
+    cwd = payload.get("cwd")
+    if not cwd and isinstance(payload.get("workspacePaths"), list) and payload["workspacePaths"]:
+        cwd = payload["workspacePaths"][0]  # Antigravity: the first workspace folder
+    return Path(str(cwd or Path.cwd()))
+
+
+def run_start_hook(db_path: Path, stdin=None, stdout=None, max_tokens: int = BRIEF_TOKENS,
+                   state_dir: Path | None = None) -> int:
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
     start = time.perf_counter()
+    marker = None
     try:
         payload = json.loads(stdin.read() or "{}")
+        antigravity = is_antigravity(payload)
         if payload.get("source") == "resume":  # the brief is already in the resumed transcript
             return 0
-        cwd = Path(str(payload.get("cwd") or Path.cwd()))
-        brief = build_brief(db_path, cwd, max_tokens)
+        if antigravity:
+            # Antigravity sends no `source`, and an injected system message stays in the conversation, so
+            # brief each conversation once; a missing state folder only means "no dedupe".
+            session = _session_key(payload.get("conversationId"))
+            if session and state_dir is not None:
+                marker = state_dir / f"{session}.briefed"
+                if marker.exists():
+                    return 0
+        brief = build_brief(db_path, _start_cwd(payload), max_tokens)
     except Exception:  # a hook must never break the session
         return 0
     if brief:
-        stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart",
-                                                        "additionalContext": brief}}, ensure_ascii=False))
+        if antigravity:
+            answer = {"injectSteps": [{"systemMessage": {"systemMessage": brief}}]}
+            if marker is not None:
+                try:
+                    marker.parent.mkdir(parents=True, exist_ok=True)
+                    marker.write_text(str(int(time.time())), encoding="utf-8")
+                    _prune(marker.parent, "*.briefed")
+                except OSError:
+                    pass
+        else:
+            answer = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": brief}}
+        stdout.write(json.dumps(answer, ensure_ascii=False))
         try:
             from cortel.usage import record, usage_path
 
