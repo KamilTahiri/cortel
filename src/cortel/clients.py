@@ -323,6 +323,10 @@ def apply_file(fp: FilePlan, backups: Path, stamp: str) -> Path | None:
     backup = None
     if fp.path.exists():
         backup = backups / fp.client / f"{fp.path.name}.{stamp}"
+        n = 1
+        while backup.exists():  # one client can own two files with the same name (Antigravity, Claude Desktop)
+            n += 1
+            backup = backups / fp.client / f"{fp.path.name}.{stamp}.{n}"
         backup.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(fp.path, backup)
     fp.path.parent.mkdir(parents=True, exist_ok=True)

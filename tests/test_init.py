@@ -240,3 +240,12 @@ def test_antigravity_dry_run_writes_nothing_and_bad_hooks_file_is_left_alone(tmp
     code, out = _run(home, {}, selected=["antigravity"])
     assert code == 1 and "ERROR" in out and bad.read_text(encoding="utf-8") == '{"cortel": []}'
     assert "cortel" in _read(home / ".gemini" / "config" / "mcp_config.json")["mcpServers"]  # the other file still went in
+
+
+def test_two_same_named_files_of_one_client_get_separate_backups(tmp_path):
+    home = _antigravity_home(tmp_path)  # config/ and the legacy antigravity/ file are both mcp_config.json
+    _write(home / ".gemini" / "config" / "mcp_config.json", {"mcpServers": {"only-in-config": {"command": "x"}}})
+    assert _run(home, {}, selected=["antigravity"], hook_events=[])[0] == 0
+    backups = sorted((home / "backups" / "Antigravity").iterdir())
+    assert len(backups) == 2
+    assert sorted(sorted(_read(b)["mcpServers"]) for b in backups) == [["only-in-config"], ["second-brain"]]
